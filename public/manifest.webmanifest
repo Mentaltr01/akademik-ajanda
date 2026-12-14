@@ -1,22 +1,22 @@
 {
   "name": "Akademik Ajanda",
   "short_name": "Ajanda",
-  "description": "Ders konuları, ödevler, yaklaşan sınavlar ve hatırlatmalar için akademik ajanda.",
-  "start_url": "/",
-  "scope": "/",
+  "description": "Ders konulari, ödevler, yaklaşan sinavlar ve hatirlatmalar için akademik ajanda.",
+  "start_url": "/akademik-ajanda/",
+  "scope": "/akademik-ajanda/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#f4f6fa",
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/akademik-ajanda/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/icon.svg",
+      "src": "/akademik-ajanda/icon.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "maskable"
