@@ -678,7 +678,7 @@ export function App() {
         >
           <div className="ajanda-vortex-stage">
             <div className="ajanda-vortex-ring" />
-            <img src="/icon.svg" alt="" className="ajanda-vortex-logo" />
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="ajanda-vortex-logo" />
           </div>
           <div className="ajanda-brand-stack">
             <span className="ajanda-brand-word ajanda-brand-word--first">
