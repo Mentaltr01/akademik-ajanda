@@ -1,0 +1,319 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-subtle: #eef2f7;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --danger: #dc2626;
+  --border: #e2e8f0;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+/* --- AÇILIŞ EKRANI (SPLASH) GİRDAP & METİN ANİMASYONLARI --- */
+
+@keyframes splashBackdropOut {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes vortexLogoEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.28) rotate(-320deg);
+    filter: blur(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.05) rotate(18deg);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    filter: blur(0px);
+  }
+}
+
+@keyframes vortexRingSpin {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(0deg);
+  }
+  40% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45) rotate(260deg);
+  }
+}
+
+@keyframes vortexWordEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.9) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.ajanda-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at 50% 42%, #eff6ff 0%, #f4f6fa 65%, #e2e8f0 100%);
+  pointer-events: none;
+}
+
+.ajanda-splash--exit {
+  animation: splashBackdropOut 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ajanda-vortex-stage {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ajanda-vortex-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px dashed rgba(37, 99, 235, 0.45);
+  animation: vortexRingSpin 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ajanda-vortex-logo {
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  box-shadow: 0 14px 30px rgba(37, 99, 235, 0.25);
+  animation: vortexLogoEnter 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ajanda-brand-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.1;
+}
+
+.ajanda-brand-word {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: lowercase;
+  color: #0f172a;
+  opacity: 0;
+  animation: vortexWordEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ajanda-brand-word--first {
+  animation-delay: 0.28s;
+}
+
+.ajanda-brand-word--second {
+  animation-delay: 0.46s;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+/* --- SOFT ZOOM & FADE ANİMASYONLARI --- */
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(4px);
+  }
+}
+
+@keyframes backdropFadeOut {
+  from {
+    opacity: 1;
+    backdrop-filter: blur(4px);
+  }
+  to {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+}
+
+@keyframes modalZoomIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes modalZoomOut {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.91) translateY(8px);
+  }
+}
+
+@keyframes viewZoomEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.975) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes softItemPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ajanda-backdrop-enter {
+  animation: backdropFadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ajanda-backdrop-exit {
+  animation: backdropFadeOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ajanda-modal-enter {
+  animation: modalZoomIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ajanda-modal-exit {
+  animation: modalZoomOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ajanda-view-enter {
+  animation: viewZoomEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ajanda-tab-content {
+  animation: softItemPop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ajanda-interactive-card {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.ajanda-interactive-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.08);
+}
+
+.ajanda-interactive-card:active {
+  transform: scale(0.975);
+}
+
+.ajanda-btn-soft {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.ajanda-btn-soft:active {
+  transform: scale(0.95);
+}
+
+@media (max-width: 768px) {
+  .week-day-sunday {
+    grid-column: 1 / -1;
+    min-height: 150px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ajanda-splash--exit,
+  .ajanda-vortex-ring,
+  .ajanda-vortex-logo,
+  .ajanda-brand-word,
+  .ajanda-backdrop-enter,
+  .ajanda-backdrop-exit,
+  .ajanda-modal-enter,
+  .ajanda-modal-exit,
+  .ajanda-view-enter,
+  .ajanda-tab-content {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .ajanda-interactive-card,
+  .ajanda-btn-soft {
+    transition: none !important;
+  }
+}

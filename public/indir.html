@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Akademik Ajanda — İndir ve Kur</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <meta name="theme-color" content="#2563eb" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+        background: #f4f6fa;
+        color: #0f172a;
+        line-height: 1.5;
+        padding: 24px 16px 64px;
+      }
+      .wrap {
+        max-width: 780px;
+        margin: 0 auto;
+      }
+      .hero {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 24px;
+        padding: 28px 24px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 22px;
+        align-items: center;
+      }
+      .app-icon {
+        width: 92px;
+        height: 92px;
+        border-radius: 22px;
+        box-shadow: 0 10px 24px rgba(37, 99, 235, 0.25);
+        flex-shrink: 0;
+      }
+      .hero-content {
+        flex: 1;
+        min-width: 240px;
+      }
+      .badge-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+      .badge-blue {
+        background: #dbeafe;
+        color: #1d4ed8;
+      }
+      .badge-green {
+        background: #dcfce7;
+        color: #15803d;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 0 0 16px;
+        color: #475569;
+        font-size: 14px;
+      }
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: #2563eb;
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 14px;
+        padding: 12px 20px;
+        border-radius: 14px;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+      }
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: #eef2f7;
+        color: #0f172a;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 14px;
+        padding: 12px 18px;
+        border-radius: 14px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 14px;
+        margin-top: 16px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 20px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 17px;
+      }
+      .card ol, .card ul {
+        margin: 0;
+        padding-left: 18px;
+        color: #334155;
+        font-size: 14px;
+      }
+      .card li {
+        margin-bottom: 6px;
+      }
+      .security-box {
+        margin-top: 16px;
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        border-radius: 20px;
+        padding: 18px 20px;
+      }
+      .security-box h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        color: #166534;
+      }
+      .security-box p {
+        margin: 0;
+        font-size: 13px;
+        color: #14532d;
+      }
+      .footer-note {
+        margin-top: 20px;
+        text-align: center;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <section class="hero">
+        <img src="/icon.svg" alt="Akademik Ajanda Simgesi" class="app-icon" />
+        <div class="hero-content">
+          <div class="badge-row">
+            <span class="badge badge-blue">PWA · iPhone & macOS</span>
+            <span class="badge badge-green">Yerel Veri · Gizlilik Odaklı</span>
+          </div>
+          <h1>Akademik Ajanda</h1>
+          <p class="subtitle">
+            Ders konularını, ödevleri, sınav tarihlerini ve renk kodlarını tek yerde topla.
+            Sınavlar 3 gün önce, ödevler 1 gün önce saat 13:00&apos;te hatırlatılır.
+          </p>
+          <div class="cta-row">
+            <a href="/" class="btn-primary">Uygulamayı Aç</a>
+            <a href="#kurulum" class="btn-secondary">Nasıl Kurulur?</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="kurulum" class="grid-2">
+        <div class="card">
+          <h2>iPhone'a Yükle (Safari)</h2>
+          <ol>
+            <li><strong>Uygulamayı Aç</strong> butonuna basıp uygulamayı Safari'de aç.</li>
+            <li>Alt menüdeki <strong>Paylaş</strong> simgesine dokun.</li>
+            <li><strong>Ana Ekrana Ekle</strong> seçeneğini seçip sağ üstten <strong>Ekle</strong>'ye bas.</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h2>macOS'a Yükle</h2>
+          <ol>
+            <li>Uygulamayı <strong>Safari</strong>, <strong>Chrome</strong> veya <strong>Edge</strong>'de aç.</li>
+            <li>Safari'de <strong>Dosya &gt; Dock'a Ekle</strong>, Chrome/Edge'de adres çubuğundaki <strong>Yükle</strong> simgesini kullan.</li>
+            <li>Uygulama bağımsız pencere olarak Dock'ta açılır.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="security-box">
+        <h2>Güvenlik ve Gizlilik Bilgilendirmesi</h2>
+        <p>
+          Bu uygulama hesabına dışarıdan veri toplamaz; ödev, sınav ve ders kayıtların yalnızca
+          kendi cihazındaki tarayıcı depolamasında (<strong>localStorage</strong>) tutulur.
+          Arkadaşlarına göndereceğin bağlantının mutlaka <strong>HTTPS</strong> üzerinden yayınlandığından
+          emin ol; HTTPS bağlantısı trafiği şifreler ve tarayıcının PWA güvenlik kurallarını sağlar.
+        </p>
+      </section>
+
+      <p class="footer-note">
+        Geliştirici: Hamza · Akademik Ajanda Web Uygulaması
+      </p>
+    </div>
+  </body>
+</html>

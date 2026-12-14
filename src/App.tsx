@@ -1,0 +1,2871 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Clock,
+  Columns3,
+  GraduationCap,
+  HelpCircle,
+  LayoutGrid,
+  ListTodo,
+  Palette,
+  Plus,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+type ViewMode = 'week' | 'day' | 'month' | 'homework' | 'exams';
+type DayModalTab = 'all' | 'add-homework' | 'add-topic';
+
+type HomeworkItem = {
+  id: string;
+  date: string; // YYYY-MM-DD
+  course: string;
+  title: string;
+  dueTime?: string;
+  completed: boolean;
+};
+
+type TopicEntry = {
+  id: string;
+  date: string; // YYYY-MM-DD
+  course: string;
+  topic: string;
+  notes: string;
+};
+
+type ExamItem = {
+  id: string;
+  course: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time?: string;
+};
+
+type CourseColorMap = Record<string, string>;
+
+type ReminderAlert = {
+  id: string;
+  kind: 'exam' | 'homework';
+  course: string;
+  title: string;
+  targetDate: string;
+  targetTime?: string;
+  triggerLabel: string;
+};
+
+const STORAGE_KEY_HOMEWORK = 'akademik_ajanda_homeworks_v5';
+const STORAGE_KEY_TOPICS = 'akademik_ajanda_topics_v5';
+const STORAGE_KEY_EXAMS = 'akademik_ajanda_exams_v5';
+const STORAGE_KEY_COURSE_COLORS = 'akademik_ajanda_course_colors_v5';
+const STORAGE_KEY_NOTIFIED = 'akademik_ajanda_notified_v5';
+
+const COLOR_PALETTE = [
+  '#2563eb',
+  '#16a34a',
+  '#d97706',
+  '#dc2626',
+  '#7c3aed',
+  '#0891b2',
+  '#db2777',
+  '#4f46e5',
+];
+
+const MODAL_EXIT_DURATION_MS = 195;
+
+function normalizeCourseKey(name: string): string {
+  return name.trim().toLocaleLowerCase('tr-TR');
+}
+
+function pickFallbackColor(courseName: string): string {
+  const key = normalizeCourseKey(courseName);
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return COLOR_PALETTE[hash % COLOR_PALETTE.length];
+}
+
+function hexToSoftBg(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#e0e7ff';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, 0.14)`;
+}
+
+function formatDateISO(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseISODate(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function addDaysISO(isoDate: string, deltaDays: number): string {
+  const dt = parseISODate(isoDate);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatDateISO(dt);
+}
+
+function addMonthsISO(isoDate: string, deltaMonths: number): string {
+  const dt = parseISODate(isoDate);
+  const targetMonth = dt.getMonth() + deltaMonths;
+  const firstOfTarget = new Date(dt.getFullYear(), targetMonth, 1);
+  const lastDayOfTarget = new Date(
+    firstOfTarget.getFullYear(),
+    firstOfTarget.getMonth() + 1,
+    0
+  ).getDate();
+  const clampedDay = Math.min(dt.getDate(), lastDayOfTarget);
+  return formatDateISO(
+    new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth(), clampedDay)
+  );
+}
+
+function buildTriggerDateTime(targetISO: string, daysBefore: number): Date {
+  const triggerISO = addDaysISO(targetISO, -daysBefore);
+  const dt = parseISODate(triggerISO);
+  dt.setHours(13, 0, 0, 0);
+  return dt;
+}
+
+function getWeekDatesISO(anchorISO: string): string[] {
+  const dt = parseISODate(anchorISO);
+  const dayOfWeek = dt.getDay();
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(dt);
+  monday.setDate(dt.getDate() + diffToMonday);
+
+  return Array.from({ length: 7 }, (_, idx) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + idx);
+    return formatDateISO(d);
+  });
+}
+
+function getMonthGridDatesISO(anchorISO: string): {
+  iso: string;
+  inCurrentMonth: boolean;
+}[] {
+  const dt = parseISODate(anchorISO);
+  const year = dt.getFullYear();
+  const month = dt.getMonth();
+
+  const firstDay = new Date(year, month, 1);
+  const startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+  const gridStart = new Date(year, month, 1 - startOffset);
+
+  const lastDay = new Date(year, month + 1, 0);
+  const endOffset = lastDay.getDay() === 0 ? 0 : 7 - lastDay.getDay();
+  const totalCells = startOffset + lastDay.getDate() + endOffset;
+
+  return Array.from({ length: totalCells }, (_, idx) => {
+    const d = new Date(gridStart);
+    d.setDate(gridStart.getDate() + idx);
+    return {
+      iso: formatDateISO(d),
+      inCurrentMonth: d.getMonth() === month && d.getFullYear() === year,
+    };
+  });
+}
+
+function formatDayShort(isoDate: string): string {
+  return parseISODate(isoDate).toLocaleDateString('tr-TR', {
+    weekday: 'short',
+  });
+}
+
+function formatDayNumber(isoDate: string): string {
+  return parseISODate(isoDate).toLocaleDateString('tr-TR', {
+    day: 'numeric',
+  });
+}
+
+function formatMonthYear(isoDate: string): string {
+  return parseISODate(isoDate).toLocaleDateString('tr-TR', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function formatFullTurkishDate(isoDate: string): string {
+  return parseISODate(isoDate).toLocaleDateString('tr-TR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export function App() {
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [isSplashLeaving, setIsSplashLeaving] = useState<boolean>(false);
+  const todayISO = useMemo(() => formatDateISO(now), [now]);
+
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    formatDateISO(new Date())
+  );
+  const [viewMode, setViewMode] = useState<ViewMode>('week');
+
+  // Gün detayı modalı + zoom-out kapanış state'i
+  const [isDaySheetOpen, setIsDaySheetOpen] = useState<boolean>(false);
+  const [isDaySheetClosing, setIsDaySheetClosing] = useState<boolean>(false);
+  const [daySheetTab, setDaySheetTab] = useState<DayModalTab>('all');
+
+  // Bildirimler modalı + zoom-out kapanış state'i
+  const [isRemindersOpen, setIsRemindersOpen] = useState<boolean>(false);
+  const [isRemindersClosing, setIsRemindersClosing] = useState<boolean>(false);
+
+  // Renk kodları modalı + zoom-out kapanış state'i
+  const [isColorsOpen, setIsColorsOpen] = useState<boolean>(false);
+  const [isColorsClosing, setIsColorsClosing] = useState<boolean>(false);
+
+  const closeTimersRef = useRef<number[]>([]);
+
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+
+  const [courseColors, setCourseColors] = useState<CourseColorMap>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_COURSE_COLORS);
+      return saved ? (JSON.parse(saved) as CourseColorMap) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [homeworks, setHomeworks] = useState<HomeworkItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_HOMEWORK);
+      return saved ? (JSON.parse(saved) as HomeworkItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [topics, setTopics] = useState<TopicEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_TOPICS);
+      return saved ? (JSON.parse(saved) as TopicEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [exams, setExams] = useState<ExamItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_EXAMS);
+      return saved ? (JSON.parse(saved) as ExamItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Renk kodu formu
+  const [colorCourseInput, setColorCourseInput] = useState('');
+  const [selectedColorHex, setSelectedColorHex] = useState<string>(
+    COLOR_PALETTE[0]
+  );
+
+  // Konu formu
+  const [topicCourse, setTopicCourse] = useState('');
+  const [topicTitle, setTopicTitle] = useState('');
+  const [topicNotes, setTopicNotes] = useState('');
+
+  // Ödev formu
+  const [hwCourse, setHwCourse] = useState('');
+  const [hwTitle, setHwTitle] = useState('');
+  const [hwDueTime, setHwDueTime] = useState('');
+
+  // Sınav formu
+  const [examCourse, setExamCourse] = useState('');
+  const [examTitle, setExamTitle] = useState('');
+  const [examDate, setExamDate] = useState(() => formatDateISO(new Date()));
+  const [examTime, setExamTime] = useState('');
+
+  useEffect(() => {
+    const leaveTimer = window.setTimeout(() => {
+      setIsSplashLeaving(true);
+    }, 1250);
+
+    const hideTimer = window.setTimeout(() => {
+      setShowSplash(false);
+    }, 1680);
+
+    return () => {
+      window.clearTimeout(leaveTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(new Date());
+    }, 20000);
+    return () => {
+      window.clearInterval(timer);
+      closeTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_COURSE_COLORS, JSON.stringify(courseColors));
+  }, [courseColors]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_HOMEWORK, JSON.stringify(homeworks));
+  }, [homeworks]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_TOPICS, JSON.stringify(topics));
+  }, [topics]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(exams));
+  }, [exams]);
+
+  function closeDaySheetAnimated(afterClose?: () => void) {
+    if (!isDaySheetOpen || isDaySheetClosing) return;
+    setIsDaySheetClosing(true);
+    const id = window.setTimeout(() => {
+      setIsDaySheetOpen(false);
+      setIsDaySheetClosing(false);
+      afterClose?.();
+    }, MODAL_EXIT_DURATION_MS);
+    closeTimersRef.current.push(id);
+  }
+
+  function closeRemindersAnimated(afterClose?: () => void) {
+    if (!isRemindersOpen || isRemindersClosing) return;
+    setIsRemindersClosing(true);
+    const id = window.setTimeout(() => {
+      setIsRemindersOpen(false);
+      setIsRemindersClosing(false);
+      afterClose?.();
+    }, MODAL_EXIT_DURATION_MS);
+    closeTimersRef.current.push(id);
+  }
+
+  function closeColorsAnimated() {
+    if (!isColorsOpen || isColorsClosing) return;
+    setIsColorsClosing(true);
+    const id = window.setTimeout(() => {
+      setIsColorsOpen(false);
+      setIsColorsClosing(false);
+    }, MODAL_EXIT_DURATION_MS);
+    closeTimersRef.current.push(id);
+  }
+
+  function getCourseColor(courseName: string): string {
+    const key = normalizeCourseKey(courseName);
+    return courseColors[key] || pickFallbackColor(courseName);
+  }
+
+  function registerCourseColorIfNeeded(courseName: string) {
+    const trimmed = courseName.trim();
+    if (!trimmed) return;
+    const key = normalizeCourseKey(trimmed);
+    setCourseColors((prev) => {
+      if (prev[key]) return prev;
+      return { ...prev, [key]: pickFallbackColor(trimmed) };
+    });
+  }
+
+  function handleSaveCourseColor(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = colorCourseInput.trim();
+    if (!trimmed) return;
+    const key = normalizeCourseKey(trimmed);
+    setCourseColors((prev) => ({ ...prev, [key]: selectedColorHex }));
+    setColorCourseInput('');
+  }
+
+  function handleChangeExistingCourseColor(courseKey: string, hex: string) {
+    setCourseColors((prev) => ({ ...prev, [courseKey]: hex }));
+  }
+
+  function handleDeleteCourseColor(courseKey: string) {
+    setCourseColors((prev) => {
+      const next = { ...prev };
+      delete next[courseKey];
+      return next;
+    });
+  }
+
+  const knownCourses = useMemo(() => {
+    const map = new Map<string, { display: string; color: string }>();
+
+    Object.entries(courseColors).forEach(([key, color]) => {
+      const display = key.replace(/\b\w/g, (c) => c.toLocaleUpperCase('tr-TR'));
+      map.set(key, { display, color });
+    });
+
+    const allNames = [
+      ...homeworks.map((h) => h.course),
+      ...topics.map((t) => t.course),
+      ...exams.map((ex) => ex.course),
+    ];
+
+    allNames.forEach((rawName) => {
+      const trimmed = rawName.trim();
+      if (!trimmed) return;
+      const key = normalizeCourseKey(trimmed);
+      if (!map.has(key)) {
+        map.set(key, {
+          display: trimmed,
+          color: courseColors[key] || pickFallbackColor(trimmed),
+        });
+      } else {
+        map.set(key, {
+          display: trimmed,
+          color: courseColors[key] || map.get(key)!.color,
+        });
+      }
+    });
+
+    return Array.from(map.entries()).map(([key, val]) => ({
+      key,
+      display: val.display,
+      color: val.color,
+    }));
+  }, [courseColors, homeworks, topics, exams]);
+
+  const activeReminders = useMemo<ReminderAlert[]>(() => {
+    const alerts: ReminderAlert[] = [];
+
+    exams.forEach((ex) => {
+      if (ex.date < todayISO) return;
+      const triggerAt = buildTriggerDateTime(ex.date, 3);
+      if (now.getTime() >= triggerAt.getTime()) {
+        const triggerISO = addDaysISO(ex.date, -3);
+        alerts.push({
+          id: `exam-${ex.id}`,
+          kind: 'exam',
+          course: ex.course,
+          title: ex.title,
+          targetDate: ex.date,
+          targetTime: ex.time,
+          triggerLabel: `3 gün önce 13:00 uyarısı (${formatFullTurkishDate(triggerISO)})`,
+        });
+      }
+    });
+
+    homeworks.forEach((hw) => {
+      if (hw.completed || hw.date < todayISO) return;
+      const triggerAt = buildTriggerDateTime(hw.date, 1);
+      if (now.getTime() >= triggerAt.getTime()) {
+        const triggerISO = addDaysISO(hw.date, -1);
+        alerts.push({
+          id: `hw-${hw.id}`,
+          kind: 'homework',
+          course: hw.course,
+          title: hw.title,
+          targetDate: hw.date,
+          targetTime: hw.dueTime,
+          triggerLabel: `1 gün önce 13:00 uyarısı (${formatFullTurkishDate(triggerISO)})`,
+        });
+      }
+    });
+
+    return alerts.sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  }, [exams, homeworks, now, todayISO]);
+
+  useEffect(() => {
+    if (
+      typeof Notification === 'undefined' ||
+      Notification.permission !== 'granted' ||
+      activeReminders.length === 0
+    ) {
+      return;
+    }
+
+    let notifiedIds: string[] = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_NOTIFIED);
+      notifiedIds = raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      notifiedIds = [];
+    }
+
+    const newlyTriggered = activeReminders.filter(
+      (item) => !notifiedIds.includes(item.id)
+    );
+
+    if (newlyTriggered.length > 0) {
+      newlyTriggered.forEach((item) => {
+        const prefix =
+          item.kind === 'exam' ? 'Yaklaşan Sınav (3 Gün)' : 'Yaklaşan Ödev (Yarın)';
+        new Notification(`${prefix}: ${item.course}`, {
+          body: `${item.title} — ${formatFullTurkishDate(item.targetDate)}${
+            item.targetTime ? ` (${item.targetTime})` : ''
+          }`,
+        });
+      });
+
+      const updated = [...notifiedIds, ...newlyTriggered.map((i) => i.id)];
+      localStorage.setItem(STORAGE_KEY_NOTIFIED, JSON.stringify(updated));
+    }
+  }, [activeReminders]);
+
+  async function requestBrowserNotificationPermission() {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    setNotifPermission(perm);
+  }
+
+  const weekDates = useMemo(() => getWeekDatesISO(selectedDate), [selectedDate]);
+  const monthGrid = useMemo(
+    () => getMonthGridDatesISO(selectedDate),
+    [selectedDate]
+  );
+
+  const selectedDayTopics = useMemo(
+    () => topics.filter((t) => t.date === selectedDate),
+    [topics, selectedDate]
+  );
+
+  const selectedDayHomeworks = useMemo(
+    () => homeworks.filter((h) => h.date === selectedDate),
+    [homeworks, selectedDate]
+  );
+
+  const upcomingHomeworks = useMemo(() => {
+    return [...homeworks]
+      .filter((h) => h.date >= todayISO)
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return (a.dueTime || '23:59').localeCompare(b.dueTime || '23:59');
+      });
+  }, [homeworks, todayISO]);
+
+  const pendingUpcomingHwCount = useMemo(
+    () => upcomingHomeworks.filter((h) => !h.completed).length,
+    [upcomingHomeworks]
+  );
+
+  const upcomingExams = useMemo(() => {
+    return [...exams]
+      .filter((ex) => ex.date >= todayISO)
+      .sort((a, b) =>
+        a.date === b.date
+          ? (a.time || '').localeCompare(b.time || '')
+          : a.date.localeCompare(b.date)
+      );
+  }, [exams, todayISO]);
+
+  function stepPeriod(direction: -1 | 1) {
+    if (viewMode === 'week') {
+      setSelectedDate((prev) => addDaysISO(prev, 7 * direction));
+    } else if (viewMode === 'day') {
+      setSelectedDate((prev) => addDaysISO(prev, 1 * direction));
+    } else {
+      setSelectedDate((prev) => addMonthsISO(prev, 1 * direction));
+    }
+  }
+
+  function openDayDetail(isoDate: string) {
+    setSelectedDate(isoDate);
+    setDaySheetTab('all');
+    setIsDaySheetClosing(false);
+    setIsDaySheetOpen(true);
+  }
+
+  function openQuickAdd() {
+    setDaySheetTab('add-homework');
+    setIsDaySheetClosing(false);
+    setIsDaySheetOpen(true);
+  }
+
+  function handleAddTopic(e: React.FormEvent) {
+    e.preventDefault();
+    if (!topicCourse.trim() || !topicTitle.trim()) return;
+
+    registerCourseColorIfNeeded(topicCourse);
+    const item: TopicEntry = {
+      id: crypto.randomUUID(),
+      date: selectedDate,
+      course: topicCourse.trim(),
+      topic: topicTitle.trim(),
+      notes: topicNotes.trim(),
+    };
+    setTopics((prev) => [item, ...prev]);
+    setTopicTitle('');
+    setTopicNotes('');
+    setDaySheetTab('all');
+  }
+
+  function handleAddHomework(e: React.FormEvent) {
+    e.preventDefault();
+    if (!hwCourse.trim() || !hwTitle.trim()) return;
+
+    registerCourseColorIfNeeded(hwCourse);
+    const item: HomeworkItem = {
+      id: crypto.randomUUID(),
+      date: selectedDate,
+      course: hwCourse.trim(),
+      title: hwTitle.trim(),
+      dueTime: hwDueTime.trim() || undefined,
+      completed: false,
+    };
+    setHomeworks((prev) => [item, ...prev]);
+    setHwTitle('');
+    setHwDueTime('');
+    setDaySheetTab('all');
+  }
+
+  function handleAddExam(e: React.FormEvent) {
+    e.preventDefault();
+    if (!examCourse.trim() || !examTitle.trim() || !examDate) return;
+
+    registerCourseColorIfNeeded(examCourse);
+    const item: ExamItem = {
+      id: crypto.randomUUID(),
+      course: examCourse.trim(),
+      title: examTitle.trim(),
+      date: examDate,
+      time: examTime.trim() || undefined,
+    };
+    setExams((prev) => [...prev, item]);
+    setExamTitle('');
+    setExamTime('');
+  }
+
+  function toggleHomework(id: string) {
+    setHomeworks((prev) =>
+      prev.map((h) => (h.id === id ? { ...h, completed: !h.completed } : h))
+    );
+  }
+
+  function deleteHomework(id: string) {
+    setHomeworks((prev) => prev.filter((h) => h.id !== id));
+  }
+
+  function deleteTopic(id: string) {
+    setTopics((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  function deleteExam(id: string) {
+    setExams((prev) => prev.filter((ex) => ex.id !== id));
+  }
+
+  const weekdayHeaders = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+  const isCalendarView =
+    viewMode === 'week' || viewMode === 'day' || viewMode === 'month';
+
+  return (
+    <div style={styles.page}>
+      {showSplash && (
+        <div
+          className={`ajanda-splash ${
+            isSplashLeaving ? 'ajanda-splash--exit' : ''
+          }`}
+          aria-hidden="true"
+        >
+          <div className="ajanda-vortex-stage">
+            <div className="ajanda-vortex-ring" />
+            <img src="/icon.svg" alt="" className="ajanda-vortex-logo" />
+          </div>
+          <div className="ajanda-brand-stack">
+            <span className="ajanda-brand-word ajanda-brand-word--first">
+              mental
+            </span>
+            <span className="ajanda-brand-word ajanda-brand-word--second">
+              design
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* ÜST TAKVİM & GÖRÜNÜM ÇUBUĞU */}
+      <header style={styles.topBar}>
+        <div style={styles.topLeft}>
+          <span style={styles.monthLabel}>{formatMonthYear(selectedDate)}</span>
+          {isCalendarView && (
+            <div style={styles.navRow}>
+              <button
+                type="button"
+                onClick={() => stepPeriod(-1)}
+                className="ajanda-btn-soft"
+                style={styles.iconActionBtn}
+                aria-label="Önceki"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayISO)}
+                className="ajanda-btn-soft"
+                style={styles.todayBtn}
+              >
+                Bugün
+              </button>
+              <button
+                type="button"
+                onClick={() => stepPeriod(1)}
+                className="ajanda-btn-soft"
+                style={styles.iconActionBtn}
+                aria-label="Sonraki"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div style={styles.topRight}>
+          {/* GÖRÜNÜM SEÇİCİ */}
+          <div style={styles.segmented} role="group" aria-label="Görünüm modu">
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              className="ajanda-btn-soft"
+              style={{
+                ...styles.segBtn,
+                ...(viewMode === 'week' ? styles.segBtnActive : {}),
+              }}
+            >
+              <Columns3 size={14} />
+              Haftalık
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('day')}
+              className="ajanda-btn-soft"
+              style={{
+                ...styles.segBtn,
+                ...(viewMode === 'day' ? styles.segBtnActive : {}),
+              }}
+            >
+              <Square size={14} />
+              Günlük
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('month')}
+              className="ajanda-btn-soft"
+              style={{
+                ...styles.segBtn,
+                ...(viewMode === 'month' ? styles.segBtnActive : {}),
+              }}
+            >
+              <LayoutGrid size={14} />
+              Aylık
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('homework')}
+              className="ajanda-btn-soft"
+              style={{
+                ...styles.segBtn,
+                ...(viewMode === 'homework' ? styles.segBtnActive : {}),
+              }}
+            >
+              <ListTodo size={14} />
+              Ödevler ({pendingUpcomingHwCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('exams')}
+              className="ajanda-btn-soft"
+              style={{
+                ...styles.segBtn,
+                ...(viewMode === 'exams' ? styles.segBtnActive : {}),
+              }}
+            >
+              <GraduationCap size={14} />
+              Sınavlar ({upcomingExams.length})
+            </button>
+          </div>
+
+          {/* RENK KODLARI BUTONU */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsColorsClosing(false);
+              setIsColorsOpen(true);
+            }}
+            className="ajanda-btn-soft"
+            style={styles.colorBtn}
+            aria-label="Ders renk kodları"
+            title="Ders renk kodları"
+          >
+            <Palette size={16} />
+            <span>Renkler</span>
+          </button>
+
+          {/* SORU İŞARETİ (?) HATIRLATMA & BİLDİRİM SEKMESİ BUTONU */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsRemindersClosing(false);
+              setIsRemindersOpen(true);
+            }}
+            className="ajanda-btn-soft"
+            style={{
+              ...styles.reminderBtn,
+              ...(activeReminders.length > 0 ? styles.reminderBtnAlert : {}),
+            }}
+            aria-label="Hatırlatmalar ve bildirimler"
+            title="Hatırlatmalar ve bildirimler"
+          >
+            <HelpCircle size={18} />
+            {activeReminders.length > 0 && (
+              <span style={styles.reminderBadge}>{activeReminders.length}</span>
+            )}
+          </button>
+
+          <label style={styles.datePicker}>
+            <CalendarDays size={16} color="#2563eb" />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              style={styles.dateInput}
+              aria-label="Tarih seç"
+            />
+          </label>
+
+          {/* ÜST SAĞ KÖŞE + EKLE BUTONU */}
+          <button
+            type="button"
+            onClick={openQuickAdd}
+            className="ajanda-btn-soft"
+            style={styles.plusBtn}
+            aria-label="Ödev veya konu ekle"
+            title="Ödev veya konu ekle"
+          >
+            <Plus size={20} />
+          </button>
+        </div>
+      </header>
+
+      {/* HAFTALIK GÖRÜNÜM */}
+      {viewMode === 'week' && (
+        <main
+          key={`week-${weekDates[0]}`}
+          className="ajanda-view-enter"
+          style={styles.weekGrid}
+        >
+          {weekDates.map((iso, idx) => {
+            const isSelected = iso === selectedDate;
+            const isToday = iso === todayISO;
+            const isSunday = idx === 6;
+            const dayTopicList = topics.filter((t) => t.date === iso);
+            const dayHwList = homeworks.filter((h) => h.date === iso);
+            const dayExamList = exams.filter((ex) => ex.date === iso);
+            const totalItems =
+              dayTopicList.length + dayHwList.length + dayExamList.length;
+            const hasAlertOnDay = activeReminders.some(
+              (r) => r.targetDate === iso
+            );
+
+            return (
+              <div
+                key={iso}
+                onClick={() => openDayDetail(iso)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') openDayDetail(iso);
+                }}
+                className={`ajanda-interactive-card ${
+                  isSunday ? 'week-day-sunday' : ''
+                }`}
+                style={{
+                  ...styles.dayCard,
+                  ...(isSelected ? styles.dayCardSelected : {}),
+                }}
+              >
+                <div style={styles.dayCardHeader}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={styles.dayName}>{formatDayShort(iso)}</span>
+                    {hasAlertOnDay && (
+                      <span
+                        style={styles.dayAlertDot}
+                        title="Yaklaşan hatırlatma var"
+                      >
+                        ?
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    style={{
+                      ...styles.dayNumberCircle,
+                      ...(isToday ? styles.dayNumberToday : {}),
+                    }}
+                  >
+                    {formatDayNumber(iso)}
+                  </span>
+                </div>
+
+                <div style={styles.dayEventsWrap}>
+                  {dayExamList.map((ex) => {
+                    const cColor = getCourseColor(ex.course);
+                    return (
+                      <div
+                        key={ex.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                        }}
+                      >
+                        <GraduationCap size={12} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          {ex.course}: {ex.title}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {dayTopicList.map((t) => {
+                    const cColor = getCourseColor(t.course);
+                    return (
+                      <div
+                        key={t.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                        }}
+                      >
+                        <BookOpen size={12} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          <strong>{t.course}:</strong> {t.topic}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {dayHwList.map((h) => {
+                    const cColor = getCourseColor(h.course);
+                    return (
+                      <div
+                        key={h.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                          opacity: h.completed ? 0.55 : 1,
+                          textDecoration: h.completed ? 'line-through' : 'none',
+                        }}
+                      >
+                        <CheckCircle2 size={12} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          {h.dueTime ? `${h.dueTime} · ` : ''}
+                          <strong>{h.course}:</strong> {h.title}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {totalItems === 0 && (
+                    <div style={styles.emptyDayHint}>
+                      Kayıt yok · Açmak için dokun
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </main>
+      )}
+
+      {/* GÜNLÜK GÖRÜNÜM */}
+      {viewMode === 'day' && (
+        <main
+          key={`day-${selectedDate}`}
+          className="ajanda-view-enter"
+          style={styles.singleDayGrid}
+        >
+          {(() => {
+            const isToday = selectedDate === todayISO;
+            const dayTopicList = topics.filter((t) => t.date === selectedDate);
+            const dayHwList = homeworks.filter((h) => h.date === selectedDate);
+            const dayExamList = exams.filter((ex) => ex.date === selectedDate);
+            const totalItems =
+              dayTopicList.length + dayHwList.length + dayExamList.length;
+
+            return (
+              <div
+                onClick={() => openDayDetail(selectedDate)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ')
+                    openDayDetail(selectedDate);
+                }}
+                className="ajanda-interactive-card"
+                style={{
+                  ...styles.dayCard,
+                  ...styles.dayCardLarge,
+                  ...styles.dayCardSelected,
+                }}
+              >
+                <div style={styles.dayCardHeader}>
+                  <div>
+                    <span style={styles.dayName}>
+                      {formatDayShort(selectedDate)}
+                    </span>
+                    <p style={styles.dayFullSubtitle}>
+                      {formatFullTurkishDate(selectedDate)}
+                    </p>
+                  </div>
+
+                  <span
+                    style={{
+                      ...styles.dayNumberCircle,
+                      ...(isToday ? styles.dayNumberToday : {}),
+                    }}
+                  >
+                    {formatDayNumber(selectedDate)}
+                  </span>
+                </div>
+
+                <div style={styles.dayEventsWrap}>
+                  {dayExamList.map((ex) => {
+                    const cColor = getCourseColor(ex.course);
+                    return (
+                      <div
+                        key={ex.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                        }}
+                      >
+                        <GraduationCap size={13} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          {ex.time ? `${ex.time} · ` : ''}
+                          <strong>{ex.course}:</strong> {ex.title}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {dayTopicList.map((t) => {
+                    const cColor = getCourseColor(t.course);
+                    return (
+                      <div
+                        key={t.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                        }}
+                      >
+                        <BookOpen size={13} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          <strong>{t.course}:</strong> {t.topic}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {dayHwList.map((h) => {
+                    const cColor = getCourseColor(h.course);
+                    return (
+                      <div
+                        key={h.id}
+                        style={{
+                          ...styles.eventPill,
+                          background: hexToSoftBg(cColor),
+                          color: cColor,
+                          borderLeft: `3px solid ${cColor}`,
+                          opacity: h.completed ? 0.55 : 1,
+                          textDecoration: h.completed ? 'line-through' : 'none',
+                        }}
+                      >
+                        <CheckCircle2 size={13} style={{ flexShrink: 0 }} />
+                        <span style={styles.truncateText}>
+                          {h.dueTime ? `${h.dueTime} · ` : ''}
+                          <strong>{h.course}:</strong> {h.title}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {totalItems === 0 && (
+                    <div style={styles.emptyDayHint}>
+                      Bu günde kayıt yok · Konu veya ödev eklemek için dokun
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </main>
+      )}
+
+      {/* AYLIK GÖRÜNÜM */}
+      {viewMode === 'month' && (
+        <main
+          key={`month-${selectedDate.slice(0, 7)}`}
+          className="ajanda-view-enter"
+          style={styles.monthWrapper}
+        >
+          <div style={styles.monthWeekHeader}>
+            {weekdayHeaders.map((label) => (
+              <div key={label} style={styles.monthWeekdayCell}>
+                {label}
+              </div>
+            ))}
+          </div>
+
+          <div style={styles.monthGrid}>
+            {monthGrid.map(({ iso, inCurrentMonth }) => {
+              const isSelected = iso === selectedDate;
+              const isToday = iso === todayISO;
+              const tCount = topics.filter((t) => t.date === iso).length;
+              const hCount = homeworks.filter((h) => h.date === iso).length;
+              const eCount = exams.filter((ex) => ex.date === iso).length;
+              const hasAlertOnDay = activeReminders.some(
+                (r) => r.targetDate === iso
+              );
+
+              const firstCourseForDot =
+                exams.find((ex) => ex.date === iso)?.course ||
+                homeworks.find((h) => h.date === iso)?.course ||
+                topics.find((t) => t.date === iso)?.course;
+
+              return (
+                <div
+                  key={iso}
+                  onClick={() => openDayDetail(iso)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openDayDetail(iso);
+                  }}
+                  className="ajanda-interactive-card"
+                  style={{
+                    ...styles.monthCell,
+                    opacity: inCurrentMonth ? 1 : 0.45,
+                    ...(isSelected ? styles.dayCardSelected : {}),
+                  }}
+                >
+                  <div style={styles.monthCellTop}>
+                    {hasAlertOnDay ? (
+                      <span style={styles.dayAlertDot}>?</span>
+                    ) : firstCourseForDot ? (
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 999,
+                          background: getCourseColor(firstCourseForDot),
+                          display: 'inline-block',
+                        }}
+                      />
+                    ) : (
+                      <span />
+                    )}
+                    <span
+                      style={{
+                        ...styles.monthDayNum,
+                        ...(isToday ? styles.dayNumberToday : {}),
+                      }}
+                    >
+                      {formatDayNumber(iso)}
+                    </span>
+                  </div>
+
+                  <div style={styles.monthDotsWrap}>
+                    {eCount > 0 && (
+                      <span style={styles.monthExamBadge}>{eCount} sınav</span>
+                    )}
+                    {tCount > 0 && (
+                      <span style={styles.monthTopicBadge}>{tCount} konu</span>
+                    )}
+                    {hCount > 0 && (
+                      <span style={styles.monthHwBadge}>{hCount} ödev</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </main>
+      )}
+
+      {/* TÜM YAKLAŞAN ÖDEVLER GÖRÜNÜMÜ */}
+      {viewMode === 'homework' && (
+        <main
+          key="view-homework"
+          className="ajanda-view-enter"
+          style={styles.sectionPanel}
+        >
+          <div style={styles.panelHeader}>
+            <div>
+              <span style={styles.panelEyebrow}>Görev Takibi</span>
+              <h1 style={styles.panelTitle}>Tüm Yaklaşan Ödevler</h1>
+            </div>
+            <button
+              type="button"
+              onClick={openQuickAdd}
+              className="ajanda-btn-soft"
+              style={styles.panelAddBtn}
+            >
+              <Plus size={16} />
+              Yeni Ödev Ekle
+            </button>
+          </div>
+
+          {upcomingHomeworks.length === 0 ? (
+            <p style={styles.emptyPanelText}>
+              Yaklaşan ödev bulunmuyor. Sağ üstteki + butonuyla ödev
+              ekleyebilirsin.
+            </p>
+          ) : (
+            <div style={styles.panelList}>
+              {upcomingHomeworks.map((h) => {
+                const cColor = getCourseColor(h.course);
+                return (
+                  <div
+                    key={h.id}
+                    className="ajanda-interactive-card"
+                    style={{
+                      ...styles.panelCard,
+                      borderLeft: `4px solid ${cColor}`,
+                      opacity: h.completed ? 0.65 : 1,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleHomework(h.id)}
+                      className="ajanda-btn-soft"
+                      style={styles.checkBtn}
+                      aria-label="Tamamlandı işaretle"
+                    >
+                      {h.completed ? (
+                        <CheckCircle2 size={20} color="#16a34a" />
+                      ) : (
+                        <Circle size={20} color="#94a3b8" />
+                      )}
+                    </button>
+
+                    <div
+                      style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+                      onClick={() => openDayDetail(h.date)}
+                    >
+                      <div style={styles.panelCardTop}>
+                        <span
+                          style={{
+                            ...styles.courseDynamicBadge,
+                            background: hexToSoftBg(cColor),
+                            color: cColor,
+                          }}
+                        >
+                          {h.course}
+                        </span>
+                        {h.dueTime && (
+                          <span style={styles.clockBadge}>
+                            <Clock size={12} />
+                            {h.dueTime}
+                          </span>
+                        )}
+                      </div>
+
+                      <p
+                        style={{
+                          ...styles.panelItemTitle,
+                          textDecoration: h.completed ? 'line-through' : 'none',
+                        }}
+                      >
+                        {h.title}
+                      </p>
+
+                      <span style={styles.panelDateBelow}>
+                        <CalendarDays size={13} color="#64748b" />
+                        {formatFullTurkishDate(h.date)}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => deleteHomework(h.id)}
+                      className="ajanda-btn-soft"
+                      style={styles.trashBtn}
+                      aria-label="Ödevi sil"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* SINAVLAR GÖRÜNÜMÜ */}
+      {viewMode === 'exams' && (
+        <main
+          key="view-exams"
+          className="ajanda-view-enter"
+          style={styles.sectionPanel}
+        >
+          <div style={styles.panelHeader}>
+            <div>
+              <span style={styles.panelEyebrow}>Sınav Takvimi</span>
+              <h1 style={styles.panelTitle}>Yaklaşan Sınavlar</h1>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddExam} style={styles.inlineExamForm}>
+            <div style={styles.fourInputGrid}>
+              <input
+                type="text"
+                list="known-courses-datalist"
+                placeholder="Ders adı (ör. Sinyaller)"
+                value={examCourse}
+                onChange={(e) => setExamCourse(e.target.value)}
+                style={styles.input}
+                required
+              />
+              <input
+                type="text"
+                placeholder="Sınav adı (ör. Vize 1)"
+                value={examTitle}
+                onChange={(e) => setExamTitle(e.target.value)}
+                style={styles.input}
+                required
+              />
+              <input
+                type="date"
+                value={examDate}
+                onChange={(e) => setExamDate(e.target.value)}
+                style={styles.input}
+                required
+              />
+              <input
+                type="time"
+                value={examTime}
+                onChange={(e) => setExamTime(e.target.value)}
+                style={styles.input}
+              />
+            </div>
+            <button
+              type="submit"
+              className="ajanda-btn-soft"
+              style={styles.examSubmitBtn}
+            >
+              + Sınav Ekle
+            </button>
+          </form>
+
+          {upcomingExams.length === 0 ? (
+            <p style={styles.emptyPanelText}>
+              Yaklaşan sınav bulunmuyor. Yukarıdaki formdan sınav ekleyebilirsin.
+            </p>
+          ) : (
+            <div style={styles.panelList}>
+              {upcomingExams.map((ex) => {
+                const cColor = getCourseColor(ex.course);
+                return (
+                  <div
+                    key={ex.id}
+                    className="ajanda-interactive-card"
+                    style={{
+                      ...styles.panelCard,
+                      borderLeft: `4px solid ${cColor}`,
+                    }}
+                  >
+                    <div
+                      style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+                      onClick={() => openDayDetail(ex.date)}
+                    >
+                      <div style={styles.panelCardTop}>
+                        <span
+                          style={{
+                            ...styles.courseDynamicBadge,
+                            background: hexToSoftBg(cColor),
+                            color: cColor,
+                          }}
+                        >
+                          {ex.course}
+                        </span>
+                        <span style={styles.panelItemTitle}>{ex.title}</span>
+                      </div>
+
+                      <div style={styles.panelDateBelow}>
+                        <CalendarDays size={13} color={cColor} />
+                        <strong style={{ color: cColor }}>
+                          {formatFullTurkishDate(ex.date)}
+                          {ex.time ? ` · ${ex.time}` : ''}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => deleteExam(ex.id)}
+                      className="ajanda-btn-soft"
+                      style={styles.trashBtn}
+                      aria-label="Sınavı sil"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* DERS RENK KODLARI PENCERESİ (ZOOM-IN / ZOOM-OUT) */}
+      {isColorsOpen && (
+        <div
+          className={
+            isColorsClosing
+              ? 'ajanda-backdrop-exit'
+              : 'ajanda-backdrop-enter'
+          }
+          style={styles.backdrop}
+          onClick={closeColorsAnimated}
+          role="presentation"
+        >
+          <div
+            className={
+              isColorsClosing ? 'ajanda-modal-exit' : 'ajanda-modal-enter'
+            }
+            style={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ders renk kodları"
+          >
+            <div style={styles.modalHeader}>
+              <div>
+                <span style={styles.modalEyebrow}>Görsel Düzen</span>
+                <h2 style={styles.modalTitle}>Ders Renk Kodları</h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeColorsAnimated}
+                className="ajanda-btn-soft"
+                style={styles.closeBtn}
+                aria-label="Kapat"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCourseColor} style={styles.examFormBox}>
+              <label style={styles.fieldLabel}>
+                Ders Adı
+                <input
+                  type="text"
+                  placeholder="Ör. Devre Analizi"
+                  value={colorCourseInput}
+                  onChange={(e) => setColorCourseInput(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </label>
+
+              <div style={styles.fieldLabel}>
+                Renk Seç
+                <div style={styles.paletteRow}>
+                  {COLOR_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setSelectedColorHex(hex)}
+                      className="ajanda-btn-soft"
+                      style={{
+                        ...styles.swatchBtn,
+                        background: hex,
+                        outline:
+                          selectedColorHex === hex
+                            ? '3px solid #0f172a'
+                            : 'none',
+                        outlineOffset: 2,
+                      }}
+                      aria-label={`Renk ${hex}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="ajanda-btn-soft"
+                style={styles.primaryBtn}
+              >
+                Renk Kodunu Kaydet
+              </button>
+            </form>
+
+            <div style={styles.modalList}>
+              {knownCourses.length === 0 ? (
+                <p style={styles.emptyModalText}>
+                  Henüz kayıtlı ders yok. Yukarıdan ders ekleyebilir veya ödev/konu
+                  girdiğinde otomatik oluşmasını sağlayabilirsin.
+                </p>
+              ) : (
+                knownCourses.map((c) => (
+                  <div key={c.key} style={styles.colorCourseRow}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: 999,
+                          background: c.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span style={{ fontWeight: 700, fontSize: 14 }}>
+                        {c.display}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <input
+                        type="color"
+                        value={c.color}
+                        onChange={(e) =>
+                          handleChangeExistingCourseColor(c.key, e.target.value)
+                        }
+                        style={styles.nativeColorInput}
+                        aria-label={`${c.display} rengini değiştir`}
+                      />
+                      {courseColors[c.key] && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourseColor(c.key)}
+                          className="ajanda-btn-soft"
+                          style={styles.trashBtn}
+                          aria-label="Renk kodunu kaldır"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GÜNE TIKLAYINCA VEYA + BUTONUNA BASINCA AÇILAN PENCERE (ZOOM-IN / ZOOM-OUT) */}
+      {isDaySheetOpen && (
+        <div
+          className={
+            isDaySheetClosing
+              ? 'ajanda-backdrop-exit'
+              : 'ajanda-backdrop-enter'
+          }
+          style={styles.backdrop}
+          onClick={() => closeDaySheetAnimated()}
+          role="presentation"
+        >
+          <div
+            className={
+              isDaySheetClosing ? 'ajanda-modal-exit' : 'ajanda-modal-enter'
+            }
+            style={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Gün detayı ve kayıt ekleme"
+          >
+            <div style={styles.modalHeader}>
+              <div>
+                <span style={styles.modalEyebrow}>Seçili Gün</span>
+                <h2 style={styles.modalTitle}>
+                  {formatFullTurkishDate(selectedDate)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => closeDaySheetAnimated()}
+                className="ajanda-btn-soft"
+                style={styles.closeBtn}
+                aria-label="Kapat"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <div style={styles.modalTabs}>
+              <button
+                type="button"
+                onClick={() => setDaySheetTab('all')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.tabBtn,
+                  ...(daySheetTab === 'all' ? styles.tabBtnActive : {}),
+                }}
+              >
+                İçerik (
+                {selectedDayTopics.length + selectedDayHomeworks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDaySheetTab('add-homework')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.tabBtn,
+                  ...(daySheetTab === 'add-homework' ? styles.tabBtnActive : {}),
+                }}
+              >
+                + Ödev Ekle
+              </button>
+              <button
+                type="button"
+                onClick={() => setDaySheetTab('add-topic')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.tabBtn,
+                  ...(daySheetTab === 'add-topic' ? styles.tabBtnActive : {}),
+                }}
+              >
+                + Konu Ekle
+              </button>
+            </div>
+
+            {daySheetTab === 'all' && (
+              <div
+                key="tab-all"
+                className="ajanda-tab-content"
+                style={styles.modalBody}
+              >
+                <div>
+                  <div style={styles.sectionHeaderRow}>
+                    <h3 style={styles.sectionHeading}>
+                      Ödevler ({selectedDayHomeworks.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setDaySheetTab('add-homework')}
+                      style={styles.smallLinkBtn}
+                    >
+                      + Ödev Ekle
+                    </button>
+                  </div>
+
+                  {selectedDayHomeworks.length === 0 ? (
+                    <p style={styles.emptyModalText}>Bu güne kayıtlı ödev yok.</p>
+                  ) : (
+                    <div style={styles.modalList}>
+                      {selectedDayHomeworks.map((h) => {
+                        const cColor = getCourseColor(h.course);
+                        return (
+                          <div
+                            key={h.id}
+                            style={{
+                              ...styles.modalItemCard,
+                              opacity: h.completed ? 0.65 : 1,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleHomework(h.id)}
+                              className="ajanda-btn-soft"
+                              style={styles.checkBtn}
+                              aria-label="Tamamlandı işaretle"
+                            >
+                              {h.completed ? (
+                                <CheckCircle2 size={19} color="#16a34a" />
+                              ) : (
+                                <Circle size={19} color="#94a3b8" />
+                              )}
+                            </button>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={styles.itemMetaRow}>
+                                <span
+                                  style={{
+                                    ...styles.courseDynamicBadge,
+                                    background: hexToSoftBg(cColor),
+                                    color: cColor,
+                                  }}
+                                >
+                                  {h.course}
+                                </span>
+                                {h.dueTime && (
+                                  <span style={styles.clockBadge}>
+                                    <Clock size={12} />
+                                    {h.dueTime}
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                style={{
+                                  ...styles.itemMainText,
+                                  textDecoration: h.completed
+                                    ? 'line-through'
+                                    : 'none',
+                                }}
+                              >
+                                {h.title}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => deleteHomework(h.id)}
+                              className="ajanda-btn-soft"
+                              style={styles.trashBtn}
+                              aria-label="Ödevi sil"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div style={styles.sectionHeaderRow}>
+                    <h3 style={styles.sectionHeading}>
+                      İşlenen Ders Konuları ({selectedDayTopics.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setDaySheetTab('add-topic')}
+                      style={styles.smallLinkBtn}
+                    >
+                      + Konu Ekle
+                    </button>
+                  </div>
+
+                  {selectedDayTopics.length === 0 ? (
+                    <p style={styles.emptyModalText}>
+                      Bu güne kayıtlı ders konusu yok.
+                    </p>
+                  ) : (
+                    <div style={styles.modalList}>
+                      {selectedDayTopics.map((t) => {
+                        const cColor = getCourseColor(t.course);
+                        return (
+                          <div key={t.id} style={styles.modalTopicCard}>
+                            <div style={styles.itemMetaRow}>
+                              <span
+                                style={{
+                                  ...styles.courseDynamicBadge,
+                                  background: hexToSoftBg(cColor),
+                                  color: cColor,
+                                }}
+                              >
+                                {t.course}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => deleteTopic(t.id)}
+                                className="ajanda-btn-soft"
+                                style={styles.trashBtn}
+                                aria-label="Konuyu sil"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                            <p style={styles.itemMainText}>{t.topic}</p>
+                            {t.notes && (
+                              <p style={styles.noteText}>{t.notes}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {daySheetTab === 'add-homework' && (
+              <form
+                key="tab-add-hw"
+                onSubmit={handleAddHomework}
+                className="ajanda-tab-content"
+                style={styles.modalForm}
+              >
+                <label style={styles.fieldLabel}>
+                  Tarih
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                    style={styles.input}
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  Ders Adı
+                  <input
+                    type="text"
+                    list="known-courses-datalist"
+                    placeholder="Ör. Mikrodenetleyiciler"
+                    value={hwCourse}
+                    onChange={(e) => setHwCourse(e.target.value)}
+                    style={styles.input}
+                    required
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  Ödev Açıklaması
+                  <input
+                    type="text"
+                    placeholder="Ör. Lab 3 raporu teslimi"
+                    value={hwTitle}
+                    onChange={(e) => setHwTitle(e.target.value)}
+                    style={styles.input}
+                    required
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  Teslim Saati (isteğe bağlı)
+                  <input
+                    type="time"
+                    value={hwDueTime}
+                    onChange={(e) => setHwDueTime(e.target.value)}
+                    style={styles.input}
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  className="ajanda-btn-soft"
+                  style={styles.greenBtn}
+                >
+                  Ödevi Kaydet
+                </button>
+              </form>
+            )}
+
+            {daySheetTab === 'add-topic' && (
+              <form
+                key="tab-add-topic"
+                onSubmit={handleAddTopic}
+                className="ajanda-tab-content"
+                style={styles.modalForm}
+              >
+                <label style={styles.fieldLabel}>
+                  Tarih
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                    style={styles.input}
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  Ders Adı
+                  <input
+                    type="text"
+                    list="known-courses-datalist"
+                    placeholder="Ör. Sinyaller ve Sistemler"
+                    value={topicCourse}
+                    onChange={(e) => setTopicCourse(e.target.value)}
+                    style={styles.input}
+                    required
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  İşlenen Konu
+                  <input
+                    type="text"
+                    placeholder="Ör. Laplace Dönüşümü"
+                    value={topicTitle}
+                    onChange={(e) => setTopicTitle(e.target.value)}
+                    style={styles.input}
+                    required
+                  />
+                </label>
+
+                <label style={styles.fieldLabel}>
+                  Ders Notu (isteğe bağlı)
+                  <textarea
+                    placeholder="Formül, sayfa numarası veya önemli hatırlatma..."
+                    value={topicNotes}
+                    onChange={(e) => setTopicNotes(e.target.value)}
+                    rows={3}
+                    style={styles.textarea}
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  className="ajanda-btn-soft"
+                  style={styles.primaryBtn}
+                >
+                  Konuyu Kaydet
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SORU İŞARETİ (?) HATIRLATMALAR & BİLDİRİMLER PENCERESİ (ZOOM-IN / ZOOM-OUT) */}
+      {isRemindersOpen && (
+        <div
+          className={
+            isRemindersClosing
+              ? 'ajanda-backdrop-exit'
+              : 'ajanda-backdrop-enter'
+          }
+          style={styles.backdrop}
+          onClick={() => closeRemindersAnimated()}
+          role="presentation"
+        >
+          <div
+            className={
+              isRemindersClosing ? 'ajanda-modal-exit' : 'ajanda-modal-enter'
+            }
+            style={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hatırlatmalar ve bildirimler"
+          >
+            <div style={styles.modalHeader}>
+              <div>
+                <span style={styles.modalEyebrow}>Uyarı Merkezi</span>
+                <h2 style={styles.modalTitle}>Hatırlatmalar &amp; Bildirimler</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => closeRemindersAnimated()}
+                className="ajanda-btn-soft"
+                style={styles.closeBtn}
+                aria-label="Kapat"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <div style={styles.ruleBanner}>
+              <div style={{ fontSize: 12, lineHeight: 1.5, color: '#334155' }}>
+                <strong>Otomatik Zamanlama:</strong> Sınavlar{' '}
+                <strong>3 gün önce saat 13:00</strong>&apos;te, ödevler ise{' '}
+                <strong>1 gün önce saat 13:00</strong>&apos;te burada uyarılır.
+              </div>
+              {notifPermission !== 'unsupported' &&
+                notifPermission !== 'granted' && (
+                  <button
+                    type="button"
+                    onClick={requestBrowserNotificationPermission}
+                    className="ajanda-btn-soft"
+                    style={styles.enableNotifBtn}
+                  >
+                    <Bell size={14} />
+                    Cihaz Bildirimlerini Aç
+                  </button>
+                )}
+            </div>
+
+            <div style={styles.modalList}>
+              {activeReminders.length === 0 ? (
+                <p style={styles.emptyModalText}>
+                  Şu an zamanı gelmiş aktif bir sınav veya ödev hatırlatması yok.
+                </p>
+              ) : (
+                activeReminders.map((alert) => (
+                  <div
+                    key={alert.id}
+                    onClick={() => {
+                      closeRemindersAnimated(() => {
+                        openDayDetail(alert.targetDate);
+                      });
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        closeRemindersAnimated(() => {
+                          openDayDetail(alert.targetDate);
+                        });
+                      }
+                    }}
+                    className="ajanda-interactive-card"
+                    style={{
+                      ...styles.alertCard,
+                      ...(alert.kind === 'exam'
+                        ? styles.alertCardExam
+                        : styles.alertCardHw),
+                    }}
+                  >
+                    <span
+                      style={
+                        alert.kind === 'exam'
+                          ? styles.alertTypeExam
+                          : styles.alertTypeHw
+                      }
+                    >
+                      {alert.kind === 'exam'
+                        ? '? Sınav Hatırlatması (3 Gün Önce)'
+                        : '? Ödev Hatırlatması (1 Gün Önce)'}
+                    </span>
+
+                    <p style={styles.alertHeading}>
+                      {alert.course} — {alert.title}
+                    </p>
+
+                    <p style={styles.alertTargetDate}>
+                      Hedef Tarih: {formatFullTurkishDate(alert.targetDate)}
+                      {alert.targetTime ? ` · ${alert.targetTime}` : ''}
+                    </p>
+
+                    <span style={styles.alertTriggerSub}>
+                      {alert.triggerLabel}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <datalist id="known-courses-datalist">
+        {knownCourses.map((c) => (
+          <option key={c.key} value={c.display} />
+        ))}
+      </datalist>
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  page: {
+    maxWidth: 1180,
+    margin: '0 auto',
+    padding: '16px 14px 48px',
+  },
+  topBar: {
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius-lg)',
+    padding: '14px 16px',
+    boxShadow: 'var(--shadow)',
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  topLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  monthLabel: {
+    fontSize: 19,
+    fontWeight: 700,
+    textTransform: 'capitalize',
+    minWidth: 145,
+  },
+  navRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  iconActionBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+  },
+  todayBtn: {
+    height: 34,
+    padding: '0 12px',
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    color: 'var(--text)',
+    fontWeight: 600,
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  topRight: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  segmented: {
+    display: 'inline-flex',
+    flexWrap: 'wrap',
+    background: 'var(--surface-subtle)',
+    padding: 3,
+    borderRadius: 11,
+    border: '1px solid var(--border)',
+    gap: 2,
+  },
+  segBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--text-muted)',
+    fontWeight: 600,
+    fontSize: 12,
+    padding: '6px 9px',
+    borderRadius: 8,
+    cursor: 'pointer',
+  },
+  segBtnActive: {
+    background: 'var(--surface)',
+    color: 'var(--accent)',
+    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.08)',
+  },
+  colorBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 36,
+    padding: '0 11px',
+    borderRadius: 11,
+    border: '1px solid var(--border)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    fontWeight: 600,
+    fontSize: 12,
+    cursor: 'pointer',
+  },
+  reminderBtn: {
+    position: 'relative',
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    color: 'var(--text)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+  reminderBtnAlert: {
+    border: '1px solid #fca5a5',
+    background: '#fef2f2',
+    color: '#dc2626',
+  },
+  reminderBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 18,
+    height: 18,
+    padding: '0 4px',
+    borderRadius: 999,
+    background: '#dc2626',
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: 700,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  datePicker: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    background: 'var(--surface-subtle)',
+    border: '1px solid var(--border)',
+    borderRadius: 10,
+    padding: '6px 10px',
+  },
+  dateInput: {
+    border: 'none',
+    background: 'transparent',
+    fontSize: 13,
+    fontWeight: 500,
+    color: 'var(--text)',
+    outline: 'none',
+  },
+  plusBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    border: 'none',
+    background: 'var(--accent)',
+    color: '#ffffff',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.28)',
+  },
+  weekGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+    gap: 10,
+  },
+  singleDayGrid: {
+    display: 'grid',
+    gridTemplateColumns: '1fr',
+  },
+  dayCard: {
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 16,
+    padding: 13,
+    minHeight: 195,
+    boxShadow: 'var(--shadow)',
+    cursor: 'pointer',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+  },
+  dayCardLarge: {
+    minHeight: 340,
+    padding: 18,
+  },
+  dayCardSelected: {
+    border: '2px solid var(--accent)',
+    background: '#f9fbff',
+  },
+  dayCardHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottom: '1px solid var(--border)',
+    paddingBottom: 8,
+  },
+  dayName: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: 'var(--text-muted)',
+    textTransform: 'capitalize',
+  },
+  dayAlertDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 999,
+    background: '#dc2626',
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: 800,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayFullSubtitle: {
+    margin: '2px 0 0',
+    fontSize: 17,
+    fontWeight: 700,
+    textTransform: 'capitalize',
+  },
+  dayNumberCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 14,
+    fontWeight: 700,
+    background: 'var(--surface-subtle)',
+  },
+  dayNumberToday: {
+    background: 'var(--accent)',
+    color: '#ffffff',
+  },
+  dayEventsWrap: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    flex: 1,
+  },
+  eventPill: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 12,
+    fontWeight: 600,
+    padding: '5px 8px',
+    borderRadius: 8,
+  },
+  truncateText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  emptyDayHint: {
+    margin: 'auto 0',
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#94a3b8',
+  },
+  monthWrapper: {
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 18,
+    padding: 12,
+    boxShadow: 'var(--shadow)',
+  },
+  monthWeekHeader: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, 1fr)',
+    gap: 6,
+    marginBottom: 8,
+  },
+  monthWeekdayCell: {
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: 700,
+    color: 'var(--text-muted)',
+    padding: '4px 0',
+  },
+  monthGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, 1fr)',
+    gap: 6,
+  },
+  monthCell: {
+    minHeight: 84,
+    border: '1px solid var(--border)',
+    borderRadius: 12,
+    padding: 7,
+    background: '#fcfdff',
+    cursor: 'pointer',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  monthCellTop: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  monthDayNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 999,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  monthDotsWrap: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  },
+  monthExamBadge: {
+    fontSize: 10,
+    fontWeight: 700,
+    background: 'var(--warning-soft)',
+    color: '#b45309',
+    padding: '2px 5px',
+    borderRadius: 5,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  monthTopicBadge: {
+    fontSize: 10,
+    fontWeight: 600,
+    background: 'var(--accent-soft)',
+    color: 'var(--accent)',
+    padding: '2px 5px',
+    borderRadius: 5,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  monthHwBadge: {
+    fontSize: 10,
+    fontWeight: 600,
+    background: 'var(--success-soft)',
+    color: '#15803d',
+    padding: '2px 5px',
+    borderRadius: 5,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  sectionPanel: {
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 18,
+    padding: 18,
+    boxShadow: 'var(--shadow)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 14,
+  },
+  panelHeader: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    borderBottom: '1px solid var(--border)',
+    paddingBottom: 12,
+  },
+  panelEyebrow: {
+    fontSize: 11,
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    color: 'var(--accent)',
+  },
+  panelTitle: {
+    margin: '2px 0 0',
+    fontSize: 21,
+    fontWeight: 700,
+  },
+  panelAddBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '9px 13px',
+    borderRadius: 10,
+    border: 'none',
+    background: 'var(--accent)',
+    color: '#ffffff',
+    fontWeight: 600,
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  inlineExamForm: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    background: 'var(--surface-subtle)',
+    padding: 12,
+    borderRadius: 14,
+    border: '1px solid var(--border)',
+  },
+  fourInputGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+    gap: 8,
+  },
+  emptyPanelText: {
+    margin: '16px 0',
+    textAlign: 'center',
+    fontSize: 14,
+    color: 'var(--text-muted)',
+  },
+  panelList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+  },
+  panelCard: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    border: '1px solid var(--border)',
+    background: '#fcfdff',
+  },
+  panelCardTop: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  courseDynamicBadge: {
+    fontSize: 11,
+    fontWeight: 700,
+    padding: '3px 9px',
+    borderRadius: 7,
+  },
+  panelItemTitle: {
+    margin: '4px 0 0',
+    fontSize: 15,
+    fontWeight: 700,
+  },
+  panelDateBelow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+  },
+  paletteRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  swatchBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    border: '2px solid #ffffff',
+    cursor: 'pointer',
+  },
+  colorCourseRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '10px 12px',
+    borderRadius: 12,
+    border: '1px solid var(--border)',
+    background: '#fcfdff',
+  },
+  nativeColorInput: {
+    width: 34,
+    height: 28,
+    border: 'none',
+    background: 'transparent',
+    cursor: 'pointer',
+  },
+  backdrop: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(15, 23, 42, 0.45)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 14,
+    zIndex: 50,
+  },
+  modal: {
+    width: '100%',
+    maxWidth: 520,
+    maxHeight: '88vh',
+    overflowY: 'auto',
+    background: 'var(--surface)',
+    borderRadius: 20,
+    padding: 18,
+    boxShadow: '0 20px 48px rgba(15, 23, 42, 0.22)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 14,
+    willChange: 'transform, opacity',
+  },
+  modalHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  modalEyebrow: {
+    fontSize: 11,
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    color: 'var(--accent)',
+  },
+  modalTitle: {
+    margin: '2px 0 0',
+    fontSize: 19,
+    fontWeight: 700,
+    textTransform: 'capitalize',
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+  modalTabs: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, 1fr)',
+    gap: 6,
+    background: 'var(--surface-subtle)',
+    padding: 4,
+    borderRadius: 12,
+  },
+  tabBtn: {
+    border: 'none',
+    background: 'transparent',
+    padding: '8px 6px',
+    borderRadius: 9,
+    fontSize: 12,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+  },
+  tabBtnActive: {
+    background: 'var(--surface)',
+    color: 'var(--accent)',
+    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.08)',
+  },
+  modalBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  sectionHeaderRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  sectionHeading: {
+    margin: 0,
+    fontSize: 15,
+    fontWeight: 700,
+  },
+  smallLinkBtn: {
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--accent)',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  emptyModalText: {
+    margin: 0,
+    fontSize: 13,
+    color: 'var(--text-muted)',
+    background: 'var(--surface-subtle)',
+    padding: 12,
+    borderRadius: 10,
+    textAlign: 'center',
+  },
+  modalList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+  },
+  modalItemCard: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 11,
+    borderRadius: 12,
+    border: '1px solid var(--border)',
+    background: '#fcfdff',
+  },
+  modalTopicCard: {
+    padding: 11,
+    borderRadius: 12,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+  },
+  checkBtn: {
+    border: 'none',
+    background: 'transparent',
+    padding: 2,
+    cursor: 'pointer',
+  },
+  itemMetaRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  clockBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 3,
+    fontSize: 11,
+    fontWeight: 600,
+    color: 'var(--warning)',
+    background: 'var(--warning-soft)',
+    padding: '2px 7px',
+    borderRadius: 6,
+  },
+  itemMainText: {
+    margin: '2px 0 0',
+    fontSize: 14,
+    fontWeight: 600,
+  },
+  noteText: {
+    margin: '4px 0 0',
+    fontSize: 13,
+    color: 'var(--text-muted)',
+    whiteSpace: 'pre-wrap',
+  },
+  trashBtn: {
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+    padding: 4,
+  },
+  modalForm: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 11,
+  },
+  fieldLabel: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 5,
+    fontSize: 13,
+    fontWeight: 600,
+    color: 'var(--text)',
+  },
+  input: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    fontSize: 14,
+    background: '#fcfdff',
+    outline: 'none',
+  },
+  textarea: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    fontSize: 14,
+    background: '#fcfdff',
+    resize: 'vertical',
+    outline: 'none',
+  },
+  primaryBtn: {
+    padding: '11px 14px',
+    borderRadius: 10,
+    border: 'none',
+    background: 'var(--accent)',
+    color: '#ffffff',
+    fontWeight: 600,
+    fontSize: 14,
+    cursor: 'pointer',
+  },
+  greenBtn: {
+    padding: '11px 14px',
+    borderRadius: 10,
+    border: 'none',
+    background: 'var(--success)',
+    color: '#ffffff',
+    fontWeight: 600,
+    fontSize: 14,
+    cursor: 'pointer',
+  },
+  examFormBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    background: 'var(--surface-subtle)',
+    padding: 12,
+    borderRadius: 14,
+    border: '1px solid var(--border)',
+  },
+  examSubmitBtn: {
+    padding: '10px 12px',
+    borderRadius: 10,
+    border: 'none',
+    background: '#d97706',
+    color: '#ffffff',
+    fontWeight: 700,
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  ruleBanner: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    background: 'var(--surface-subtle)',
+    border: '1px solid var(--border)',
+  },
+  enableNotifBtn: {
+    alignSelf: 'flex-start',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '7px 11px',
+    borderRadius: 8,
+    border: 'none',
+    background: 'var(--accent)',
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  alertCard: {
+    padding: 12,
+    borderRadius: 12,
+    cursor: 'pointer',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+  },
+  alertCardExam: {
+    background: '#fffbeb',
+    border: '1px solid #fcd34d',
+  },
+  alertCardHw: {
+    background: '#fef2f2',
+    border: '1px solid #fecaca',
+  },
+  alertTypeExam: {
+    fontSize: 11,
+    fontWeight: 700,
+    color: '#b45309',
+  },
+  alertTypeHw: {
+    fontSize: 11,
+    fontWeight: 700,
+    color: '#dc2626',
+  },
+  alertHeading: {
+    margin: '2px 0 0',
+    fontSize: 14,
+    fontWeight: 700,
+    color: 'var(--text)',
+  },
+  alertTargetDate: {
+    margin: 0,
+    fontSize: 13,
+    fontWeight: 600,
+    color: '#334155',
+  },
+  alertTriggerSub: {
+    fontSize: 11,
+    color: 'var(--text-muted)',
+  },
+};
+
+export default App;
