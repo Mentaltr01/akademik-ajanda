@@ -878,6 +878,10 @@ export function App() {
           --warning-soft: rgba(217, 119, 6, 0.14);
           --radius-lg: 18px;
           --shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+          --safe-top: env(safe-area-inset-top, 0px);
+          --safe-bottom: env(safe-area-inset-bottom, 0px);
+          --safe-left: env(safe-area-inset-left, 0px);
+          --safe-right: env(safe-area-inset-right, 0px);
           background-color: var(--bg);
           color: var(--text);
           color-scheme: light;
@@ -910,6 +914,26 @@ export function App() {
           background: var(--bg);
           color: var(--text);
           transition: background-color 0.22s ease, color 0.22s ease;
+        }
+
+        .ajanda-splash {
+          position: fixed;
+          inset: 0;
+          z-index: 120;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding-top: var(--safe-top);
+          padding-bottom: var(--safe-bottom);
+          background: var(--bg);
+          transition: opacity 0.42s ease, transform 0.42s ease;
+        }
+
+        .ajanda-splash--exit {
+          opacity: 0;
+          transform: scale(1.03);
+          pointer-events: none;
         }
 
         @keyframes softDrawerBackdropIn {
@@ -1135,6 +1159,10 @@ export function App() {
           z-index: 60;
           display: flex;
           justify-content: flex-end;
+          padding-top: calc(var(--safe-top) + 6px);
+          padding-bottom: calc(var(--safe-bottom) + 6px);
+          padding-right: calc(var(--safe-right) + 6px);
+          box-sizing: border-box;
           animation: softDrawerBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
           will-change: opacity;
         }
@@ -1144,12 +1172,13 @@ export function App() {
         }
 
         .ajanda-drawer-panel {
-          width: min(340px, 88vw);
+          width: min(336px, calc(90vw - var(--safe-left) - var(--safe-right)));
           height: 100%;
           background: var(--surface);
           color: var(--text);
-          border-left: 1px solid var(--border);
-          padding: 18px 16px;
+          border: 1px solid var(--border);
+          border-radius: 20px;
+          padding: calc(16px + var(--safe-top) * 0.25) 16px calc(16px + var(--safe-bottom) * 0.5);
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
@@ -3153,7 +3182,11 @@ const styles: Record<string, React.CSSProperties> = {
   page: {
     maxWidth: 1180,
     margin: '0 auto',
-    padding: '14px 12px 48px',
+    paddingTop: 'calc(14px + env(safe-area-inset-top, 0px))',
+    paddingRight: 'calc(12px + env(safe-area-inset-right, 0px))',
+    paddingBottom: 'calc(48px + env(safe-area-inset-bottom, 0px))',
+    paddingLeft: 'calc(12px + env(safe-area-inset-left, 0px))',
+    boxSizing: 'border-box',
   },
   topBar: {
     background: 'var(--surface)',
@@ -3930,13 +3963,17 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 14,
+    paddingTop: 'calc(14px + env(safe-area-inset-top, 0px))',
+    paddingRight: 'calc(14px + env(safe-area-inset-right, 0px))',
+    paddingBottom: 'calc(14px + env(safe-area-inset-bottom, 0px))',
+    paddingLeft: 'calc(14px + env(safe-area-inset-left, 0px))',
     zIndex: 50,
+    boxSizing: 'border-box',
   },
   modal: {
     width: '100%',
     maxWidth: 520,
-    maxHeight: '88vh',
+    maxHeight: '86dvh',
     overflowY: 'auto',
     background: 'var(--surface)',
     color: 'var(--text)',
