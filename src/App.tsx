@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BookOpen,
+  Calendar,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -9,22 +10,36 @@ import {
   Circle,
   Clock,
   Columns3,
+  FileText,
   GraduationCap,
   HelpCircle,
+  Image as ImageIcon,
   LayoutGrid,
   ListTodo,
+  Menu,
   Moon,
   Palette,
   Plus,
+  RotateCcw,
   Square,
   Sun,
   Trash2,
+  Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
-type ViewMode = 'week' | 'day' | 'month' | 'homework' | 'exams';
+type ViewMode =
+  | 'week'
+  | 'day'
+  | 'month'
+  | 'homework'
+  | 'exams'
+  | 'schedule';
 type DayModalTab = 'all' | 'add-homework' | 'add-topic';
 type ThemeMode = 'light' | 'dark';
+type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 type HomeworkItem = {
   id: string;
@@ -51,6 +66,20 @@ type ExamItem = {
   time?: string;
 };
 
+type ClassSlotItem = {
+  id: string;
+  day: WeekdayKey;
+  course: string;
+  timeRange?: string;
+  roomOrNote?: string;
+};
+
+type ScheduleAttachment = {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+};
+
 type CourseColorMap = Record<string, string>;
 
 type ReminderAlert = {
@@ -69,6 +98,18 @@ const STORAGE_KEY_EXAMS = 'akademik_ajanda_exams_v5';
 const STORAGE_KEY_COURSE_COLORS = 'akademik_ajanda_course_colors_v5';
 const STORAGE_KEY_NOTIFIED = 'akademik_ajanda_notified_v5';
 const STORAGE_KEY_THEME = 'akademik_ajanda_theme_v1';
+const STORAGE_KEY_SCHEDULE_SLOTS = 'akademik_ajanda_schedule_slots_v1';
+const STORAGE_KEY_SCHEDULE_FILE = 'akademik_ajanda_schedule_file_v1';
+
+const WEEKDAYS: { key: WeekdayKey; short: string; label: string }[] = [
+  { key: 'mon', short: 'Pzt', label: 'Pazartesi' },
+  { key: 'tue', short: 'Sal', label: 'Salı' },
+  { key: 'wed', short: 'Çar', label: 'Çarşamba' },
+  { key: 'thu', short: 'Per', label: 'Perşembe' },
+  { key: 'fri', short: 'Cum', label: 'Cuma' },
+  { key: 'sat', short: 'Cmt', label: 'Cumartesi' },
+  { key: 'sun', short: 'Paz', label: 'Pazar' },
+];
 
 const COLOR_PALETTE = [
   '#2563eb',
@@ -233,6 +274,7 @@ export function App() {
     formatDateISO(new Date())
   );
   const [viewMode, setViewMode] = useState<ViewMode>('week');
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
 
   const [isDaySheetOpen, setIsDaySheetOpen] = useState<boolean>(false);
   const [isDaySheetClosing, setIsDaySheetClosing] = useState<boolean>(false);
@@ -243,6 +285,35 @@ export function App() {
 
   const [isColorsOpen, setIsColorsOpen] = useState<boolean>(false);
   const [isColorsClosing, setIsColorsClosing] = useState<boolean>(false);
+
+  const [isAddClassOpen, setIsAddClassOpen] = useState<boolean>(false);
+  const [classDay, setClassDay] = useState<WeekdayKey>('mon');
+  const [classCourse, setClassCourse] = useState<string>('');
+  const [classTimeRange, setClassTimeRange] = useState<string>('');
+  const [classRoomOrNote, setClassRoomOrNote] = useState<string>('');
+
+  const [scheduleSlots, setScheduleSlots] = useState<ClassSlotItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE_SLOTS);
+      return saved ? (JSON.parse(saved) as ClassSlotItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [scheduleFile, setScheduleFile] = useState<ScheduleAttachment | null>(
+    () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE_FILE);
+        return saved ? (JSON.parse(saved) as ScheduleAttachment) : null;
+      } catch {
+        return null;
+      }
+    }
+  );
+  const [scheduleError, setScheduleError] = useState<string>('');
+  const [zoomScale, setZoomScale] = useState<number>(1);
+  const scheduleFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const closeTimersRef = useRef<number[]>([]);
 
@@ -350,6 +421,30 @@ export function App() {
     localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(exams));
   }, [exams]);
 
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEY_SCHEDULE_SLOTS,
+      JSON.stringify(scheduleSlots)
+    );
+  }, [scheduleSlots]);
+
+  useEffect(() => {
+    try {
+      if (scheduleFile) {
+        localStorage.setItem(
+          STORAGE_KEY_SCHEDULE_FILE,
+          JSON.stringify(scheduleFile)
+        );
+      } else {
+        localStorage.removeItem(STORAGE_KEY_SCHEDULE_FILE);
+      }
+    } catch {
+      setScheduleError(
+        'Dosya boyutu tarayıcı belleği sınırını aştı; daha küçük bir PDF veya görsel seç.'
+      );
+    }
+  }, [scheduleFile]);
+
   function toggleThemeMode() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }
@@ -422,6 +517,64 @@ export function App() {
     });
   }
 
+  function handleAddClassSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!classCourse.trim()) return;
+    registerCourseColorIfNeeded(classCourse);
+    const item: ClassSlotItem = {
+      id: crypto.randomUUID(),
+      day: classDay,
+      course: classCourse.trim(),
+      timeRange: classTimeRange.trim() || undefined,
+      roomOrNote: classRoomOrNote.trim() || undefined,
+    };
+    setScheduleSlots((prev) => [...prev, item]);
+    setClassCourse('');
+    setClassTimeRange('');
+    setClassRoomOrNote('');
+    setIsAddClassOpen(false);
+  }
+
+  function handleDeleteClassSlot(id: string) {
+    setScheduleSlots((prev) => prev.filter((slot) => slot.id !== id));
+  }
+
+  function handleScheduleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImage = file.type.startsWith('image/');
+
+    if (!isPdf && !isImage) {
+      setScheduleError('Lütfen yalnızca PDF veya fotoğraf (PNG, JPG, WEBP) seç.');
+      return;
+    }
+
+    setScheduleError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setScheduleFile({
+          name: file.name,
+          mimeType: isPdf ? 'application/pdf' : file.type || 'image/jpeg',
+          dataUrl: reader.result,
+        });
+        setZoomScale(1);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function adjustZoom(delta: number) {
+    setZoomScale((prev) => {
+      const next = Math.round((prev + delta) * 100) / 100;
+      return Math.min(2.5, Math.max(0.5, next));
+    });
+  }
+
   const knownCourses = useMemo(() => {
     const map = new Map<string, { display: string; color: string }>();
 
@@ -434,6 +587,7 @@ export function App() {
       ...homeworks.map((h) => h.course),
       ...topics.map((t) => t.course),
       ...exams.map((ex) => ex.course),
+      ...scheduleSlots.map((s) => s.course),
     ];
 
     allNames.forEach((rawName) => {
@@ -458,7 +612,7 @@ export function App() {
       display: val.display,
       color: val.color,
     }));
-  }, [courseColors, homeworks, topics, exams]);
+  }, [courseColors, homeworks, topics, exams, scheduleSlots]);
 
   const activeReminders = useMemo<ReminderAlert[]>(() => {
     const alerts: ReminderAlert[] = [];
@@ -602,6 +756,10 @@ export function App() {
   }
 
   function openQuickAdd() {
+    if (viewMode === 'schedule') {
+      setIsAddClassOpen(true);
+      return;
+    }
     setDaySheetTab('add-homework');
     setIsDaySheetClosing(false);
     setIsDaySheetOpen(true);
@@ -897,6 +1055,36 @@ export function App() {
           flex-shrink: 0;
         }
 
+        .ajanda-drawer-backdrop {
+          position: fixed;
+          inset: 0;
+          background: rgba(15, 23, 42, 0.48);
+          z-index: 60;
+          display: flex;
+          justify-content: flex-end;
+        }
+
+        .ajanda-drawer-panel {
+          width: min(340px, 88vw);
+          height: 100%;
+          background: var(--surface);
+          color: var(--text);
+          border-left: 1px solid var(--border);
+          padding: 18px 16px;
+          box-sizing: border-box;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+          box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
+          overflow-y: auto;
+        }
+
+        .ajanda-schedule-days-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+          gap: 10px;
+        }
+
         /* Bilgisayarda (900px ve üzeri): sadece simge modu kapalı, normal görünüm aktif */
         @media (min-width: 900px) {
           .ajanda-cal-trio {
@@ -919,6 +1107,11 @@ export function App() {
           .ajanda-week-grid {
             grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
             gap: 14px !important;
+          }
+
+          .ajanda-schedule-days-grid {
+            grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+            gap: 12px !important;
           }
 
           .ajanda-day-card {
@@ -971,7 +1164,11 @@ export function App() {
       <header style={styles.topBar}>
         <div style={styles.topRow}>
           <div style={styles.topLeft}>
-            <span style={styles.monthLabel}>{formatMonthYear(selectedDate)}</span>
+            <span style={styles.monthLabel}>
+              {viewMode === 'schedule'
+                ? 'Ders Programı'
+                : formatMonthYear(selectedDate)}
+            </span>
             {isCalendarView && (
               <div style={styles.navRow}>
                 <button
@@ -1062,37 +1259,32 @@ export function App() {
               </button>
             </div>
 
-            {/* TEK TUŞ GÜNEŞ / AY TEMA ANAHTARI: SOL = AÇIK, SAĞ = KOYU */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDark}
-              aria-label={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
-              title={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
-              onClick={toggleThemeMode}
-              className={`ajanda-theme-switch ${
-                isDark ? 'ajanda-theme-switch--dark' : ''
-              }`}
-            >
-              <span className="ajanda-theme-icon ajanda-theme-icon--sun">
-                <Sun size={14} strokeWidth={2.3} />
-              </span>
-              <span className="ajanda-theme-icon ajanda-theme-icon--moon">
-                <Moon size={13} strokeWidth={2.3} />
-              </span>
-              <span className="ajanda-theme-thumb" />
-            </button>
-
             {/* ÜST SAĞ KÖŞE + EKLE BUTONU */}
             <button
               type="button"
               onClick={openQuickAdd}
               className="ajanda-btn-soft"
               style={styles.plusBtn}
-              aria-label="Ödev veya konu ekle"
-              title="Ödev veya konu ekle"
+              aria-label={
+                viewMode === 'schedule' ? 'Ders ekle' : 'Ödev veya konu ekle'
+              }
+              title={
+                viewMode === 'schedule' ? 'Ders ekle' : 'Ödev veya konu ekle'
+              }
             >
               <Plus size={19} />
+            </button>
+
+            {/* SAĞ ÜST 3 ÇİZGİ MENÜ */}
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              className="ajanda-btn-soft"
+              style={styles.menuBtn}
+              aria-label="Menü"
+              title="Menü"
+            >
+              <Menu size={19} />
             </button>
           </div>
         </div>
@@ -1219,6 +1411,395 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {/* SAĞ ÜST 3 ÇİZGİ MENÜ ÇEKMECESİ */}
+      {isDrawerOpen && (
+        <div
+          className="ajanda-drawer-backdrop"
+          onClick={() => setIsDrawerOpen(false)}
+          role="presentation"
+        >
+          <aside
+            className="ajanda-drawer-panel"
+            onClick={(e) => e.stopPropagation()}
+            aria-label="Menü ve ayarlar"
+          >
+            <div style={styles.modalHeader}>
+              <div>
+                <span style={styles.modalEyebrow}>Menü</span>
+                <h2 style={styles.modalTitle}>Ayarlar &amp; Program</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDrawerOpen(false)}
+                className="ajanda-btn-soft"
+                style={styles.closeBtn}
+                aria-label="Menüyü kapat"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* KOYU MOD AYARI MENÜ İÇİNDE */}
+            <div style={styles.drawerSection}>
+              <div style={styles.drawerThemeRow}>
+                <div>
+                  <div style={styles.drawerItemTitle}>Koyu Mod</div>
+                  <div style={styles.drawerItemSub}>
+                    {isDark ? 'Koyu tema aktif' : 'Açık tema aktif'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isDark}
+                  aria-label={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
+                  onClick={toggleThemeMode}
+                  className={`ajanda-theme-switch ${
+                    isDark ? 'ajanda-theme-switch--dark' : ''
+                  }`}
+                >
+                  <span className="ajanda-theme-icon ajanda-theme-icon--sun">
+                    <Sun size={14} strokeWidth={2.3} />
+                  </span>
+                  <span className="ajanda-theme-icon ajanda-theme-icon--moon">
+                    <Moon size={13} strokeWidth={2.3} />
+                  </span>
+                  <span className="ajanda-theme-thumb" />
+                </button>
+              </div>
+            </div>
+
+            {/* DERS PROGRAMI KISMI */}
+            <div style={styles.drawerSection}>
+              <span style={styles.drawerSectionLabel}>Sayfalar</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('schedule');
+                  setIsDrawerOpen(false);
+                }}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.drawerNavBtn,
+                  ...(viewMode === 'schedule' ? styles.drawerNavBtnActive : {}),
+                }}
+              >
+                <Calendar size={17} />
+                <span style={{ flex: 1, textAlign: 'left' }}>Ders Programı</span>
+                <span style={styles.drawerCountPill}>
+                  {scheduleSlots.length} ders
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('week');
+                  setIsDrawerOpen(false);
+                }}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.drawerNavBtn,
+                  ...(viewMode === 'week' ? styles.drawerNavBtnActive : {}),
+                }}
+              >
+                <Columns3 size={17} />
+                <span style={{ flex: 1, textAlign: 'left' }}>
+                  Haftalık Ajanda
+                </span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* DERS PROGRAMI GÖRÜNÜMÜ */}
+      {viewMode === 'schedule' && (
+        <main
+          key="view-schedule"
+          className="ajanda-view-enter"
+          style={styles.sectionPanel}
+        >
+          <div style={styles.panelHeader}>
+            <div>
+              <span style={styles.panelEyebrow}>Haftalık Plan</span>
+              <h1 style={styles.panelTitle}>Ders Programı</h1>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                ref={scheduleFileInputRef}
+                type="file"
+                accept="application/pdf,image/*"
+                onChange={handleScheduleFileChange}
+                style={{ display: 'none' }}
+              />
+              <button
+                type="button"
+                onClick={() => scheduleFileInputRef.current?.click()}
+                className="ajanda-btn-soft"
+                style={styles.secondaryActionBtn}
+              >
+                <Upload size={15} />
+                PDF veya Fotoğraf Yükle
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddClassOpen((prev) => !prev)}
+                className="ajanda-btn-soft"
+                style={styles.panelAddBtn}
+              >
+                <Plus size={16} />
+                Ders Ekle
+              </button>
+            </div>
+          </div>
+
+          {scheduleError && <p style={styles.errorBanner}>{scheduleError}</p>}
+
+          {/* + DERS EKLEME FORMU */}
+          {isAddClassOpen && (
+            <form onSubmit={handleAddClassSlot} style={styles.inlineExamForm}>
+              <div style={styles.fourInputGrid}>
+                <select
+                  value={classDay}
+                  onChange={(e) => setClassDay(e.target.value as WeekdayKey)}
+                  style={styles.input}
+                  aria-label="Gün seç"
+                >
+                  {WEEKDAYS.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  list="known-courses-datalist"
+                  placeholder="Ders adı (ör. Devre Analizi)"
+                  value={classCourse}
+                  onChange={(e) => setClassCourse(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Saat (ör. 09:00 - 11:50)"
+                  value={classTimeRange}
+                  onChange={(e) => setClassTimeRange(e.target.value)}
+                  style={styles.input}
+                />
+                <input
+                  type="text"
+                  placeholder="Derslik / not (ör. B-204)"
+                  value={classRoomOrNote}
+                  onChange={(e) => setClassRoomOrNote(e.target.value)}
+                  style={styles.input}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsAddClassOpen(false)}
+                  className="ajanda-btn-soft"
+                  style={styles.cancelSmallBtn}
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  className="ajanda-btn-soft"
+                  style={styles.greenBtn}
+                >
+                  Programa Ekle
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* HAFTANIN GÜNLERİ KARTLARI (AJANDA GİBİ KOMPAKT) */}
+          <div className="ajanda-schedule-days-grid">
+            {WEEKDAYS.map((day) => {
+              const slots = scheduleSlots.filter((s) => s.day === day.key);
+              return (
+                <div key={day.key} style={styles.scheduleDayCard}>
+                  <div style={styles.scheduleDayHeader}>
+                    <span style={styles.scheduleDayTitle}>{day.short}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClassDay(day.key);
+                        setIsAddClassOpen(true);
+                      }}
+                      className="ajanda-btn-soft"
+                      style={styles.miniPlusBtn}
+                      aria-label={`${day.label} ders ekle`}
+                      title={`${day.label} ders ekle`}
+                    >
+                      <Plus size={13} />
+                    </button>
+                  </div>
+
+                  <div style={styles.scheduleDayList}>
+                    {slots.length === 0 ? (
+                      <span style={styles.scheduleEmptyText}>Ders yok</span>
+                    ) : (
+                      slots.map((slot) => {
+                        const cColor = getCourseColor(slot.course);
+                        return (
+                          <div
+                            key={slot.id}
+                            style={{
+                              ...styles.scheduleSlotPill,
+                              background: hexToSoftBg(cColor, isDark),
+                              borderLeft: `3px solid ${cColor}`,
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontWeight: 700,
+                                  fontSize: 12,
+                                  color: cColor,
+                                }}
+                              >
+                                {slot.course}
+                              </div>
+                              {slot.timeRange && (
+                                <div style={styles.scheduleMetaLine}>
+                                  {slot.timeRange}
+                                </div>
+                              )}
+                              {slot.roomOrNote && (
+                                <div style={styles.scheduleMetaLine}>
+                                  {slot.roomOrNote}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteClassSlot(slot.id)}
+                              style={styles.slotDeleteBtn}
+                              aria-label="Dersi sil"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* YÜKLENEN PDF VEYA FOTOĞRAF ÖNİZLEME + ZOOM KONTROLLERİ */}
+          <div style={styles.attachmentBox}>
+            <div style={styles.attachmentHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                {scheduleFile?.mimeType === 'application/pdf' ? (
+                  <FileText size={17} color="var(--accent)" />
+                ) : (
+                  <ImageIcon size={17} color="var(--accent)" />
+                )}
+                <span style={styles.attachmentTitle}>
+                  {scheduleFile
+                    ? scheduleFile.name
+                    : 'Program PDF veya Fotoğrafı'}
+                </span>
+              </div>
+
+              <div style={styles.zoomControls}>
+                <button
+                  type="button"
+                  onClick={() => adjustZoom(-0.15)}
+                  className="ajanda-btn-soft"
+                  style={styles.zoomBtn}
+                  aria-label="Uzaklaştır"
+                  title="Zoom Out"
+                  disabled={!scheduleFile}
+                >
+                  <ZoomOut size={15} />
+                </button>
+                <span style={styles.zoomPercent}>
+                  {Math.round(zoomScale * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => adjustZoom(0.15)}
+                  className="ajanda-btn-soft"
+                  style={styles.zoomBtn}
+                  aria-label="Yakınlaştır"
+                  title="Zoom In"
+                  disabled={!scheduleFile}
+                >
+                  <ZoomIn size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomScale(1)}
+                  className="ajanda-btn-soft"
+                  style={styles.zoomBtn}
+                  aria-label="Yakınlaştırmayı sıfırla"
+                  title="Sıfırla"
+                  disabled={!scheduleFile}
+                >
+                  <RotateCcw size={14} />
+                </button>
+                {scheduleFile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScheduleFile(null);
+                      setZoomScale(1);
+                    }}
+                    className="ajanda-btn-soft"
+                    style={styles.removeFileBtn}
+                    aria-label="Dosyayı kaldır"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!scheduleFile ? (
+              <div style={styles.attachmentPlaceholder}>
+                Henüz PDF veya fotoğraf eklenmedi. Üstteki{' '}
+                <strong>PDF veya Fotoğraf Yükle</strong> butonuyla ders
+                programını ekleyip yakınlaştırıp uzaklaştırabilirsin.
+              </div>
+            ) : (
+              <div style={styles.viewerViewport}>
+                <div
+                  style={{
+                    transform: `scale(${zoomScale})`,
+                    transformOrigin: 'top center',
+                    transition: 'transform 0.16s ease',
+                    width: '100%',
+                  }}
+                >
+                  {scheduleFile.mimeType === 'application/pdf' ? (
+                    <iframe
+                      src={scheduleFile.dataUrl}
+                      title={scheduleFile.name}
+                      style={styles.pdfFrame}
+                    />
+                  ) : (
+                    <img
+                      src={scheduleFile.dataUrl}
+                      alt={scheduleFile.name}
+                      style={styles.previewImg}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
 
       {/* HAFTALIK GÖRÜNÜM */}
       {viewMode === 'week' && (
@@ -2505,6 +3086,265 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 6,
     flexShrink: 0,
+  },
+  menuBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    color: 'var(--text)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    flexShrink: 0,
+  },
+  drawerSection: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+  },
+  drawerSectionLabel: {
+    fontSize: 11,
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    color: 'var(--text-muted)',
+  },
+  drawerThemeRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  drawerItemTitle: {
+    fontSize: 14,
+    fontWeight: 700,
+    color: 'var(--text)',
+  },
+  drawerItemSub: {
+    fontSize: 12,
+    color: 'var(--text-muted)',
+  },
+  drawerNavBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    padding: '10px 12px',
+    borderRadius: 11,
+    border: '1px solid var(--border)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    fontWeight: 600,
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  drawerNavBtnActive: {
+    borderColor: 'var(--accent)',
+    color: 'var(--accent)',
+    background: 'var(--surface-selected)',
+  },
+  drawerCountPill: {
+    fontSize: 11,
+    fontWeight: 700,
+    padding: '2px 7px',
+    borderRadius: 999,
+    background: 'var(--accent-soft)',
+    color: 'var(--accent)',
+  },
+  secondaryActionBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '8px 12px',
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    color: 'var(--text)',
+    fontWeight: 600,
+    fontSize: 12,
+    cursor: 'pointer',
+  },
+  cancelSmallBtn: {
+    padding: '9px 12px',
+    borderRadius: 10,
+    border: '1px solid var(--border)',
+    background: 'var(--surface)',
+    color: 'var(--text-muted)',
+    fontWeight: 600,
+    fontSize: 12,
+    cursor: 'pointer',
+  },
+  errorBanner: {
+    margin: 0,
+    padding: '9px 12px',
+    borderRadius: 10,
+    background: 'rgba(220, 38, 38, 0.14)',
+    border: '1px solid #ef4444',
+    color: '#ef4444',
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  scheduleDayCard: {
+    background: 'var(--surface-card-alt)',
+    border: '1px solid var(--border)',
+    borderRadius: 13,
+    padding: 9,
+    minHeight: 130,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 7,
+  },
+  scheduleDayHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottom: '1px solid var(--border)',
+    paddingBottom: 5,
+  },
+  scheduleDayTitle: {
+    fontSize: 12,
+    fontWeight: 700,
+    color: 'var(--text)',
+  },
+  miniPlusBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    border: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+    color: 'var(--text)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    padding: 0,
+  },
+  scheduleDayList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 5,
+    flex: 1,
+  },
+  scheduleEmptyText: {
+    margin: 'auto 0',
+    textAlign: 'center',
+    fontSize: 11,
+    color: 'var(--text-muted)',
+  },
+  scheduleSlotPill: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 4,
+    padding: '5px 7px',
+    borderRadius: 8,
+  },
+  scheduleMetaLine: {
+    fontSize: 10,
+    color: 'var(--text-muted)',
+    fontWeight: 600,
+    marginTop: 1,
+  },
+  slotDeleteBtn: {
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+    padding: 0,
+    display: 'inline-flex',
+  },
+  attachmentBox: {
+    border: '1px solid var(--border)',
+    borderRadius: 14,
+    background: 'var(--surface-card-alt)',
+    overflow: 'hidden',
+  },
+  attachmentHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    padding: '10px 12px',
+    borderBottom: '1px solid var(--border)',
+    background: 'var(--surface-subtle)',
+  },
+  attachmentTitle: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: 'var(--text)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  zoomControls: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+  },
+  zoomBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    border: '1px solid var(--border)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    padding: 0,
+  },
+  zoomPercent: {
+    fontSize: 12,
+    fontWeight: 700,
+    minWidth: 42,
+    textAlign: 'center',
+    color: 'var(--text)',
+  },
+  removeFileBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    border: '1px solid rgba(239, 68, 68, 0.4)',
+    background: 'rgba(220, 38, 38, 0.12)',
+    color: '#ef4444',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    padding: 0,
+  },
+  attachmentPlaceholder: {
+    padding: 22,
+    textAlign: 'center',
+    fontSize: 13,
+    color: 'var(--text-muted)',
+  },
+  viewerViewport: {
+    maxHeight: 540,
+    overflow: 'auto',
+    padding: 12,
+    background: 'var(--bg)',
+  },
+  pdfFrame: {
+    width: '100%',
+    height: 480,
+    border: 'none',
+    borderRadius: 8,
+    background: '#ffffff',
+  },
+  previewImg: {
+    display: 'block',
+    maxWidth: '100%',
+    height: 'auto',
+    margin: '0 auto',
+    borderRadius: 8,
   },
   segmented: {
     display: 'inline-flex',
