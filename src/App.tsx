@@ -275,6 +275,7 @@ export function App() {
   );
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
+  const [isDrawerClosing, setIsDrawerClosing] = useState<boolean>(false);
 
   const [isDaySheetOpen, setIsDaySheetOpen] = useState<boolean>(false);
   const [isDaySheetClosing, setIsDaySheetClosing] = useState<boolean>(false);
@@ -447,6 +448,22 @@ export function App() {
 
   function toggleThemeMode() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }
+
+  function openDrawerAnimated() {
+    setIsDrawerClosing(false);
+    setIsDrawerOpen(true);
+  }
+
+  function closeDrawerAnimated(afterClose?: () => void) {
+    if (!isDrawerOpen || isDrawerClosing) return;
+    setIsDrawerClosing(true);
+    const id = window.setTimeout(() => {
+      setIsDrawerOpen(false);
+      setIsDrawerClosing(false);
+      afterClose?.();
+    }, MODAL_EXIT_DURATION_MS);
+    closeTimersRef.current.push(id);
   }
 
   function closeDaySheetAnimated(afterClose?: () => void) {
@@ -895,6 +912,61 @@ export function App() {
           transition: background-color 0.22s ease, color 0.22s ease;
         }
 
+        @keyframes softDrawerBackdropIn {
+          from {
+            opacity: 0;
+            backdrop-filter: blur(0px);
+          }
+          to {
+            opacity: 1;
+            backdrop-filter: blur(4px);
+          }
+        }
+
+        @keyframes softDrawerBackdropOut {
+          from {
+            opacity: 1;
+            backdrop-filter: blur(4px);
+          }
+          to {
+            opacity: 0;
+            backdrop-filter: blur(0px);
+          }
+        }
+
+        @keyframes softDrawerPanelIn {
+          0% {
+            opacity: 0;
+            transform: translateX(34px) scale(0.985);
+          }
+          100% {
+            opacity: 1;
+            transform: translateX(0) scale(1);
+          }
+        }
+
+        @keyframes softDrawerPanelOut {
+          0% {
+            opacity: 1;
+            transform: translateX(0) scale(1);
+          }
+          100% {
+            opacity: 0;
+            transform: translateX(28px) scale(0.985);
+          }
+        }
+
+        @keyframes softDrawerItemStagger {
+          from {
+            opacity: 0;
+            transform: translateY(7px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
         .ajanda-theme-switch {
           position: relative;
           display: inline-flex;
@@ -1058,10 +1130,17 @@ export function App() {
         .ajanda-drawer-backdrop {
           position: fixed;
           inset: 0;
-          background: rgba(15, 23, 42, 0.48);
+          background: rgba(15, 23, 42, 0.42);
+          backdrop-filter: blur(4px);
           z-index: 60;
           display: flex;
           justify-content: flex-end;
+          animation: softDrawerBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: opacity;
+        }
+
+        .ajanda-drawer-backdrop--closing {
+          animation: softDrawerBackdropOut 0.19s ease forwards;
         }
 
         .ajanda-drawer-panel {
@@ -1075,8 +1154,53 @@ export function App() {
           display: flex;
           flex-direction: column;
           gap: 16px;
-          box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
+          box-shadow: -14px 0 36px rgba(15, 23, 42, 0.18);
           overflow-y: auto;
+          animation: softDrawerPanelIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+
+        .ajanda-drawer-panel--closing {
+          animation: softDrawerPanelOut 0.19s cubic-bezier(0.4, 0, 1, 1) forwards;
+        }
+
+        .ajanda-drawer-stagger {
+          animation: softDrawerItemStagger 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+
+        .ajanda-drawer-stagger--1 {
+          animation-delay: 0.05s;
+        }
+
+        .ajanda-drawer-stagger--2 {
+          animation-delay: 0.1s;
+        }
+
+        .ajanda-drawer-nav-item {
+          transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+            background-color 0.18s ease,
+            border-color 0.18s ease,
+            color 0.18s ease,
+            box-shadow 0.18s ease;
+        }
+
+        .ajanda-drawer-nav-item:hover {
+          transform: translateX(-3px);
+          box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+        }
+
+        .ajanda-drawer-nav-item:active {
+          transform: translateX(-1px) scale(0.985);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .ajanda-drawer-backdrop,
+          .ajanda-drawer-backdrop--closing,
+          .ajanda-drawer-panel,
+          .ajanda-drawer-panel--closing,
+          .ajanda-drawer-stagger {
+            animation: none !important;
+          }
         }
 
         .ajanda-schedule-days-grid {
@@ -1278,7 +1402,7 @@ export function App() {
             {/* SAĞ ÜST 3 ÇİZGİ MENÜ */}
             <button
               type="button"
-              onClick={() => setIsDrawerOpen(true)}
+              onClick={openDrawerAnimated}
               className="ajanda-btn-soft"
               style={styles.menuBtn}
               aria-label="Menü"
@@ -1415,12 +1539,16 @@ export function App() {
       {/* SAĞ ÜST 3 ÇİZGİ MENÜ ÇEKMECESİ */}
       {isDrawerOpen && (
         <div
-          className="ajanda-drawer-backdrop"
-          onClick={() => setIsDrawerOpen(false)}
+          className={`ajanda-drawer-backdrop ${
+            isDrawerClosing ? 'ajanda-drawer-backdrop--closing' : ''
+          }`}
+          onClick={() => closeDrawerAnimated()}
           role="presentation"
         >
           <aside
-            className="ajanda-drawer-panel"
+            className={`ajanda-drawer-panel ${
+              isDrawerClosing ? 'ajanda-drawer-panel--closing' : ''
+            }`}
             onClick={(e) => e.stopPropagation()}
             aria-label="Menü ve ayarlar"
           >
@@ -1431,7 +1559,7 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setIsDrawerOpen(false)}
+                onClick={() => closeDrawerAnimated()}
                 className="ajanda-btn-soft"
                 style={styles.closeBtn}
                 aria-label="Menüyü kapat"
@@ -1441,7 +1569,10 @@ export function App() {
             </div>
 
             {/* KOYU MOD AYARI MENÜ İÇİNDE */}
-            <div style={styles.drawerSection}>
+            <div
+              className="ajanda-drawer-stagger ajanda-drawer-stagger--1"
+              style={styles.drawerSection}
+            >
               <div style={styles.drawerThemeRow}>
                 <div>
                   <div style={styles.drawerItemTitle}>Koyu Mod</div>
@@ -1471,15 +1602,19 @@ export function App() {
             </div>
 
             {/* DERS PROGRAMI KISMI */}
-            <div style={styles.drawerSection}>
+            <div
+              className="ajanda-drawer-stagger ajanda-drawer-stagger--2"
+              style={styles.drawerSection}
+            >
               <span style={styles.drawerSectionLabel}>Sayfalar</span>
               <button
                 type="button"
                 onClick={() => {
-                  setViewMode('schedule');
-                  setIsDrawerOpen(false);
+                  closeDrawerAnimated(() => {
+                    setViewMode('schedule');
+                  });
                 }}
-                className="ajanda-btn-soft"
+                className="ajanda-drawer-nav-item"
                 style={{
                   ...styles.drawerNavBtn,
                   ...(viewMode === 'schedule' ? styles.drawerNavBtnActive : {}),
@@ -1495,10 +1630,11 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setViewMode('week');
-                  setIsDrawerOpen(false);
+                  closeDrawerAnimated(() => {
+                    setViewMode('week');
+                  });
                 }}
-                className="ajanda-btn-soft"
+                className="ajanda-drawer-nav-item"
                 style={{
                   ...styles.drawerNavBtn,
                   ...(viewMode === 'week' ? styles.drawerNavBtnActive : {}),
