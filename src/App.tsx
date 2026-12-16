@@ -686,7 +686,7 @@ export function App() {
   return (
     <div className="ajanda-page" style={styles.page}>
       <style>{`
-        :root {
+        html, :root {
           --bg: #f4f6fa;
           --surface: #ffffff;
           --surface-subtle: #f1f5f9;
@@ -703,9 +703,12 @@ export function App() {
           --warning-soft: rgba(217, 119, 6, 0.14);
           --radius-lg: 18px;
           --shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+          background-color: var(--bg);
+          color: var(--text);
+          color-scheme: light;
         }
 
-        :root[data-theme="dark"] {
+        html[data-theme="dark"], :root[data-theme="dark"] {
           --bg: #0b1120;
           --surface: #111827;
           --surface-subtle: #1e293b;
@@ -721,10 +724,14 @@ export function App() {
           --warning: #f59e0b;
           --warning-soft: rgba(245, 158, 11, 0.2);
           --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+          background-color: #0b1120;
+          color: #f8fafc;
+          color-scheme: dark;
         }
 
         body {
           margin: 0;
+          min-height: 100dvh;
           background: var(--bg);
           color: var(--text);
           transition: background-color 0.22s ease, color 0.22s ease;
@@ -758,7 +765,6 @@ export function App() {
           justify-content: center;
           z-index: 1;
           pointer-events: none;
-          transition: opacity 0.2s ease, transform 0.25s ease;
         }
 
         .ajanda-theme-icon--sun {
@@ -786,7 +792,86 @@ export function App() {
           transform: translateX(-31px);
         }
 
+        .ajanda-cal-trio {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          background: var(--surface-subtle);
+          padding: 3px;
+          border-radius: 10px;
+          border: 1px solid var(--border);
+          flex-shrink: 0;
+        }
+
+        .ajanda-cal-trio-btn {
+          position: relative;
+          display: inline-flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 2px;
+          width: 30px;
+          height: 30px;
+          padding: 0;
+          border: none;
+          border-radius: 7px;
+          background: transparent;
+          color: var(--text-muted);
+          cursor: pointer;
+          transition: background-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+        }
+
+        .ajanda-cal-trio-btn:active {
+          transform: scale(0.94);
+        }
+
+        .ajanda-cal-trio-btn--active {
+          background: var(--surface);
+          color: var(--accent);
+          box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+        }
+
+        .ajanda-cal-mini-mark {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 1.5px;
+          line-height: 1;
+        }
+
+        .ajanda-mini-dot {
+          width: 3.5px;
+          height: 3.5px;
+          border-radius: 999px;
+          background: currentColor;
+        }
+
+        .ajanda-mini-bar {
+          width: 9px;
+          height: 2px;
+          border-radius: 999px;
+          background: currentColor;
+        }
+
+        .ajanda-mini-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 3px);
+          gap: 1.5px;
+        }
+
+        .ajanda-mini-grid span {
+          width: 3px;
+          height: 3px;
+          border-radius: 1px;
+          background: currentColor;
+        }
+
+        /* Bilgisayarda (900px ve üzeri): sadece simge modu kapalı, normal görünüm aktif */
         @media (min-width: 900px) {
+          .ajanda-cal-trio {
+            display: none !important;
+          }
+
           .ajanda-page {
             max-width: none !important;
             width: 100%;
@@ -808,6 +893,13 @@ export function App() {
           .ajanda-month-cell {
             min-height: 118px !important;
             padding: 10px !important;
+          }
+        }
+
+        /* Telefonda / dar ekranda (899px ve altı): klasik metinli buton gizli, sadece simgeler görünür */
+        @media (max-width: 899px) {
+          .ajanda-desktop-cal-segs {
+            display: none !important;
           }
         }
       `}</style>
@@ -896,44 +988,99 @@ export function App() {
             <span className="ajanda-theme-thumb" />
           </button>
 
-          {/* GÖRÜNÜM SEÇİCİ */}
-          <div style={styles.segmented} role="group" aria-label="Görünüm modu">
-            <button
-              type="button"
-              onClick={() => setViewMode('week')}
-              className="ajanda-btn-soft"
-              style={{
-                ...styles.segBtn,
-                ...(viewMode === 'week' ? styles.segBtnActive : {}),
-              }}
-            >
-              <Columns3 size={14} />
-              Haftalık
-            </button>
+          {/* SADECE TELEFONDA: SOLDA GÜNLÜK · ORTADA HAFTALIK · SAĞDA AYLIK SİMGELER */}
+          <div className="ajanda-cal-trio" role="group" aria-label="Takvim görünümü">
             <button
               type="button"
               onClick={() => setViewMode('day')}
-              className="ajanda-btn-soft"
-              style={{
-                ...styles.segBtn,
-                ...(viewMode === 'day' ? styles.segBtnActive : {}),
-              }}
+              aria-label="Günlük"
+              title="Günlük"
+              className={`ajanda-cal-trio-btn ${
+                viewMode === 'day' ? 'ajanda-cal-trio-btn--active' : ''
+              }`}
             >
-              <Square size={14} />
-              Günlük
+              <Square size={12} strokeWidth={2.3} />
+              <span className="ajanda-cal-mini-mark" aria-hidden="true">
+                <span className="ajanda-mini-dot" />
+              </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              aria-label="Haftalık"
+              title="Haftalık"
+              className={`ajanda-cal-trio-btn ${
+                viewMode === 'week' ? 'ajanda-cal-trio-btn--active' : ''
+              }`}
+            >
+              <Columns3 size={12} strokeWidth={2.3} />
+              <span className="ajanda-cal-mini-mark" aria-hidden="true">
+                <span className="ajanda-mini-bar" />
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setViewMode('month')}
-              className="ajanda-btn-soft"
-              style={{
-                ...styles.segBtn,
-                ...(viewMode === 'month' ? styles.segBtnActive : {}),
-              }}
+              aria-label="Aylık"
+              title="Aylık"
+              className={`ajanda-cal-trio-btn ${
+                viewMode === 'month' ? 'ajanda-cal-trio-btn--active' : ''
+              }`}
             >
-              <LayoutGrid size={14} />
-              Aylık
+              <LayoutGrid size={12} strokeWidth={2.3} />
+              <span className="ajanda-cal-mini-mark" aria-hidden="true">
+                <span className="ajanda-mini-grid">
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </span>
             </button>
+          </div>
+
+          {/* GÖRÜNÜM SEÇİCİ */}
+          <div style={styles.segmented} role="group" aria-label="Görünüm modu">
+            <span className="ajanda-desktop-cal-segs" style={{ display: 'inline-flex', gap: 2 }}>
+              <button
+                type="button"
+                onClick={() => setViewMode('week')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.segBtn,
+                  ...(viewMode === 'week' ? styles.segBtnActive : {}),
+                }}
+              >
+                <Columns3 size={14} />
+                Haftalık
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('day')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.segBtn,
+                  ...(viewMode === 'day' ? styles.segBtnActive : {}),
+                }}
+              >
+                <Square size={14} />
+                Günlük
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('month')}
+                className="ajanda-btn-soft"
+                style={{
+                  ...styles.segBtn,
+                  ...(viewMode === 'month' ? styles.segBtnActive : {}),
+                }}
+              >
+                <LayoutGrid size={14} />
+                Aylık
+              </button>
+            </span>
             <button
               type="button"
               onClick={() => setViewMode('homework')}
@@ -960,7 +1107,7 @@ export function App() {
             </button>
           </div>
 
-          {/* RENK KODLARI BUTONU */}
+          {/* YALNIZCA RENK PALETİ SİMGESİ */}
           <button
             type="button"
             onClick={() => {
@@ -968,12 +1115,11 @@ export function App() {
               setIsColorsOpen(true);
             }}
             className="ajanda-btn-soft"
-            style={styles.colorBtn}
+            style={styles.colorIconBtn}
             aria-label="Ders renk kodları"
             title="Ders renk kodları"
           >
-            <Palette size={16} />
-            <span>Renkler</span>
+            <Palette size={17} />
           </button>
 
           {/* SORU İŞARETİ (?) HATIRLATMA & BİLDİRİM SEKMESİ BUTONU */}
@@ -2327,19 +2473,19 @@ const styles: Record<string, React.CSSProperties> = {
     color: 'var(--accent)',
     boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
   },
-  colorBtn: {
+  colorIconBtn: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    width: 36,
     height: 36,
-    padding: '0 11px',
+    padding: 0,
     borderRadius: 11,
     border: '1px solid var(--border)',
     background: 'var(--surface)',
     color: 'var(--text)',
-    fontWeight: 600,
-    fontSize: 12,
     cursor: 'pointer',
+    flexShrink: 0,
   },
   reminderBtn: {
     position: 'relative',
@@ -2353,6 +2499,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
+    flexShrink: 0,
   },
   reminderBtnAlert: {
     border: '1px solid #fca5a5',
@@ -2404,6 +2551,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     cursor: 'pointer',
     boxShadow: '0 4px 12px rgba(37, 99, 235, 0.28)',
+    flexShrink: 0,
   },
   weekGrid: {
     display: 'grid',
