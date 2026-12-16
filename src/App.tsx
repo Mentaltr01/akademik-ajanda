@@ -13,15 +13,18 @@ import {
   HelpCircle,
   LayoutGrid,
   ListTodo,
+  Moon,
   Palette,
   Plus,
   Square,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
 
 type ViewMode = 'week' | 'day' | 'month' | 'homework' | 'exams';
 type DayModalTab = 'all' | 'add-homework' | 'add-topic';
+type ThemeMode = 'light' | 'dark';
 
 type HomeworkItem = {
   id: string;
@@ -65,6 +68,7 @@ const STORAGE_KEY_TOPICS = 'akademik_ajanda_topics_v5';
 const STORAGE_KEY_EXAMS = 'akademik_ajanda_exams_v5';
 const STORAGE_KEY_COURSE_COLORS = 'akademik_ajanda_course_colors_v5';
 const STORAGE_KEY_NOTIFIED = 'akademik_ajanda_notified_v5';
+const STORAGE_KEY_THEME = 'akademik_ajanda_theme_v1';
 
 const COLOR_PALETTE = [
   '#2563eb',
@@ -92,13 +96,13 @@ function pickFallbackColor(courseName: string): string {
   return COLOR_PALETTE[hash % COLOR_PALETTE.length];
 }
 
-function hexToSoftBg(hex: string): string {
+function hexToSoftBg(hex: string, isDark = false): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return '#e0e7ff';
+  if (clean.length !== 6) return isDark ? 'rgba(96, 165, 250, 0.2)' : '#e0e7ff';
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, 0.14)`;
+  return `rgba(${r}, ${g}, ${b}, ${isDark ? 0.24 : 0.14})`;
 }
 
 function formatDateISO(date: Date): string {
@@ -215,21 +219,28 @@ export function App() {
   const [isSplashLeaving, setIsSplashLeaving] = useState<boolean>(false);
   const todayISO = useMemo(() => formatDateISO(now), [now]);
 
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_THEME);
+      return saved === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const isDark = theme === 'dark';
+
   const [selectedDate, setSelectedDate] = useState<string>(() =>
     formatDateISO(new Date())
   );
   const [viewMode, setViewMode] = useState<ViewMode>('week');
 
-  // Gün detayı modalı + zoom-out kapanış state'i
   const [isDaySheetOpen, setIsDaySheetOpen] = useState<boolean>(false);
   const [isDaySheetClosing, setIsDaySheetClosing] = useState<boolean>(false);
   const [daySheetTab, setDaySheetTab] = useState<DayModalTab>('all');
 
-  // Bildirimler modalı + zoom-out kapanış state'i
   const [isRemindersOpen, setIsRemindersOpen] = useState<boolean>(false);
   const [isRemindersClosing, setIsRemindersClosing] = useState<boolean>(false);
 
-  // Renk kodları modalı + zoom-out kapanış state'i
   const [isColorsOpen, setIsColorsOpen] = useState<boolean>(false);
   const [isColorsClosing, setIsColorsClosing] = useState<boolean>(false);
 
@@ -275,27 +286,28 @@ export function App() {
     }
   });
 
-  // Renk kodu formu
   const [colorCourseInput, setColorCourseInput] = useState('');
   const [selectedColorHex, setSelectedColorHex] = useState<string>(
     COLOR_PALETTE[0]
   );
 
-  // Konu formu
   const [topicCourse, setTopicCourse] = useState('');
   const [topicTitle, setTopicTitle] = useState('');
   const [topicNotes, setTopicNotes] = useState('');
 
-  // Ödev formu
   const [hwCourse, setHwCourse] = useState('');
   const [hwTitle, setHwTitle] = useState('');
   const [hwDueTime, setHwDueTime] = useState('');
 
-  // Sınav formu
   const [examCourse, setExamCourse] = useState('');
   const [examTitle, setExamTitle] = useState('');
   const [examDate, setExamDate] = useState(() => formatDateISO(new Date()));
   const [examTime, setExamTime] = useState('');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(STORAGE_KEY_THEME, theme);
+  }, [theme]);
 
   useEffect(() => {
     const leaveTimer = window.setTimeout(() => {
@@ -337,6 +349,10 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(exams));
   }, [exams]);
+
+  function toggleThemeMode() {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }
 
   function closeDaySheetAnimated(afterClose?: () => void) {
     if (!isDaySheetOpen || isDaySheetClosing) return;
@@ -668,7 +684,134 @@ export function App() {
     viewMode === 'week' || viewMode === 'day' || viewMode === 'month';
 
   return (
-    <div style={styles.page}>
+    <div className="ajanda-page" style={styles.page}>
+      <style>{`
+        :root {
+          --bg: #f4f6fa;
+          --surface: #ffffff;
+          --surface-subtle: #f1f5f9;
+          --surface-card-alt: #fcfdff;
+          --surface-selected: #f9fbff;
+          --text: #0f172a;
+          --text-muted: #64748b;
+          --border: #e2e8f0;
+          --accent: #2563eb;
+          --accent-soft: rgba(37, 99, 235, 0.12);
+          --success: #16a34a;
+          --success-soft: rgba(22, 163, 74, 0.14);
+          --warning: #d97706;
+          --warning-soft: rgba(217, 119, 6, 0.14);
+          --radius-lg: 18px;
+          --shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+        }
+
+        :root[data-theme="dark"] {
+          --bg: #0b1120;
+          --surface: #111827;
+          --surface-subtle: #1e293b;
+          --surface-card-alt: #131c2e;
+          --surface-selected: #172540;
+          --text: #f8fafc;
+          --text-muted: #94a3b8;
+          --border: #243044;
+          --accent: #3b82f6;
+          --accent-soft: rgba(59, 130, 246, 0.2);
+          --success: #22c55e;
+          --success-soft: rgba(34, 197, 94, 0.2);
+          --warning: #f59e0b;
+          --warning-soft: rgba(245, 158, 11, 0.2);
+          --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        }
+
+        body {
+          margin: 0;
+          background: var(--bg);
+          color: var(--text);
+          transition: background-color 0.22s ease, color 0.22s ease;
+        }
+
+        .ajanda-theme-switch {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: space-between;
+          width: 64px;
+          height: 34px;
+          padding: 0 7px;
+          border-radius: 999px;
+          border: none;
+          cursor: pointer;
+          background: #ff4500;
+          box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(255, 69, 0, 0.25);
+          transition: background-color 0.25s ease, box-shadow 0.25s ease;
+          flex-shrink: 0;
+        }
+
+        .ajanda-theme-switch--dark {
+          background: #14161a;
+          box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.35);
+        }
+
+        .ajanda-theme-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          z-index: 1;
+          pointer-events: none;
+          transition: opacity 0.2s ease, transform 0.25s ease;
+        }
+
+        .ajanda-theme-icon--sun {
+          color: #ffffff;
+        }
+
+        .ajanda-theme-icon--moon {
+          color: #f8fafc;
+        }
+
+        .ajanda-theme-thumb {
+          position: absolute;
+          top: 3px;
+          left: 34px;
+          width: 28px;
+          height: 28px;
+          border-radius: 999px;
+          background: #ffffff;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+          transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+          pointer-events: none;
+        }
+
+        .ajanda-theme-switch--dark .ajanda-theme-thumb {
+          transform: translateX(-31px);
+        }
+
+        @media (min-width: 900px) {
+          .ajanda-page {
+            max-width: none !important;
+            width: 100%;
+            padding: 20px 28px 56px !important;
+            box-sizing: border-box;
+          }
+
+          .ajanda-week-grid {
+            grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+            gap: 14px !important;
+          }
+
+          .ajanda-day-card {
+            min-height: clamp(320px, 54vh, 520px) !important;
+            padding: 16px !important;
+            border-radius: 18px !important;
+          }
+
+          .ajanda-month-cell {
+            min-height: 118px !important;
+            padding: 10px !important;
+          }
+        }
+      `}</style>
+
       {showSplash && (
         <div
           className={`ajanda-splash ${
@@ -678,7 +821,11 @@ export function App() {
         >
           <div className="ajanda-vortex-stage">
             <div className="ajanda-vortex-ring" />
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="ajanda-vortex-logo" />
+            <img
+              src={`${import.meta.env.BASE_URL}icon.svg`}
+              alt=""
+              className="ajanda-vortex-logo"
+            />
           </div>
           <div className="ajanda-brand-stack">
             <span className="ajanda-brand-word ajanda-brand-word--first">
@@ -728,6 +875,27 @@ export function App() {
         </div>
 
         <div style={styles.topRight}>
+          {/* TEK TUŞ GÜNEŞ / AY TEMA ANAHTARI: SOL = AÇIK, SAĞ = KOYU */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isDark}
+            aria-label={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
+            title={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
+            onClick={toggleThemeMode}
+            className={`ajanda-theme-switch ${
+              isDark ? 'ajanda-theme-switch--dark' : ''
+            }`}
+          >
+            <span className="ajanda-theme-icon ajanda-theme-icon--sun">
+              <Sun size={15} strokeWidth={2.3} />
+            </span>
+            <span className="ajanda-theme-icon ajanda-theme-icon--moon">
+              <Moon size={14} strokeWidth={2.3} />
+            </span>
+            <span className="ajanda-theme-thumb" />
+          </button>
+
           {/* GÖRÜNÜM SEÇİCİ */}
           <div style={styles.segmented} role="group" aria-label="Görünüm modu">
             <button
@@ -830,7 +998,7 @@ export function App() {
           </button>
 
           <label style={styles.datePicker}>
-            <CalendarDays size={16} color="#2563eb" />
+            <CalendarDays size={16} color={isDark ? '#60a5fa' : '#2563eb'} />
             <input
               type="date"
               value={selectedDate}
@@ -858,7 +1026,7 @@ export function App() {
       {viewMode === 'week' && (
         <main
           key={`week-${weekDates[0]}`}
-          className="ajanda-view-enter"
+          className="ajanda-view-enter ajanda-week-grid"
           style={styles.weekGrid}
         >
           {weekDates.map((iso, idx) => {
@@ -883,7 +1051,7 @@ export function App() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') openDayDetail(iso);
                 }}
-                className={`ajanda-interactive-card ${
+                className={`ajanda-interactive-card ajanda-day-card ${
                   isSunday ? 'week-day-sunday' : ''
                 }`}
                 style={{
@@ -921,7 +1089,7 @@ export function App() {
                         key={ex.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                         }}
@@ -941,7 +1109,7 @@ export function App() {
                         key={t.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                         }}
@@ -961,7 +1129,7 @@ export function App() {
                         key={h.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                           opacity: h.completed ? 0.55 : 1,
@@ -1048,7 +1216,7 @@ export function App() {
                         key={ex.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                         }}
@@ -1069,7 +1237,7 @@ export function App() {
                         key={t.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                         }}
@@ -1089,7 +1257,7 @@ export function App() {
                         key={h.id}
                         style={{
                           ...styles.eventPill,
-                          background: hexToSoftBg(cColor),
+                          background: hexToSoftBg(cColor, isDark),
                           color: cColor,
                           borderLeft: `3px solid ${cColor}`,
                           opacity: h.completed ? 0.55 : 1,
@@ -1157,7 +1325,7 @@ export function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') openDayDetail(iso);
                   }}
-                  className="ajanda-interactive-card"
+                  className="ajanda-interactive-card ajanda-month-cell"
                   style={{
                     ...styles.monthCell,
                     opacity: inCurrentMonth ? 1 : 0.45,
@@ -1272,7 +1440,7 @@ export function App() {
                         <span
                           style={{
                             ...styles.courseDynamicBadge,
-                            background: hexToSoftBg(cColor),
+                            background: hexToSoftBg(cColor, isDark),
                             color: cColor,
                           }}
                         >
@@ -1296,7 +1464,7 @@ export function App() {
                       </p>
 
                       <span style={styles.panelDateBelow}>
-                        <CalendarDays size={13} color="#64748b" />
+                        <CalendarDays size={13} color="var(--text-muted)" />
                         {formatFullTurkishDate(h.date)}
                       </span>
                     </div>
@@ -1399,7 +1567,7 @@ export function App() {
                         <span
                           style={{
                             ...styles.courseDynamicBadge,
-                            background: hexToSoftBg(cColor),
+                            background: hexToSoftBg(cColor, isDark),
                             color: cColor,
                           }}
                         >
@@ -1434,7 +1602,7 @@ export function App() {
         </main>
       )}
 
-      {/* DERS RENK KODLARI PENCERESİ (ZOOM-IN / ZOOM-OUT) */}
+      {/* DERS RENK KODLARI PENCERESİ */}
       {isColorsOpen && (
         <div
           className={
@@ -1499,7 +1667,7 @@ export function App() {
                         background: hex,
                         outline:
                           selectedColorHex === hex
-                            ? '3px solid #0f172a'
+                            ? `3px solid ${isDark ? '#f8fafc' : '#0f172a'}`
                             : 'none',
                         outlineOffset: 2,
                       }}
@@ -1582,7 +1750,7 @@ export function App() {
         </div>
       )}
 
-      {/* GÜNE TIKLAYINCA VEYA + BUTONUNA BASINCA AÇILAN PENCERE (ZOOM-IN / ZOOM-OUT) */}
+      {/* GÜNE TIKLAYINCA VEYA + BUTONUNA BASINCA AÇILAN PENCERE */}
       {isDaySheetOpen && (
         <div
           className={
@@ -1711,7 +1879,7 @@ export function App() {
                                 <span
                                   style={{
                                     ...styles.courseDynamicBadge,
-                                    background: hexToSoftBg(cColor),
+                                    background: hexToSoftBg(cColor, isDark),
                                     color: cColor,
                                   }}
                                 >
@@ -1779,7 +1947,7 @@ export function App() {
                               <span
                                 style={{
                                   ...styles.courseDynamicBadge,
-                                  background: hexToSoftBg(cColor),
+                                  background: hexToSoftBg(cColor, isDark),
                                   color: cColor,
                                 }}
                               >
@@ -1936,7 +2104,7 @@ export function App() {
         </div>
       )}
 
-      {/* SORU İŞARETİ (?) HATIRLATMALAR & BİLDİRİMLER PENCERESİ (ZOOM-IN / ZOOM-OUT) */}
+      {/* SORU İŞARETİ (?) HATIRLATMALAR & BİLDİRİMLER PENCERESİ */}
       {isRemindersOpen && (
         <div
           className={
@@ -1975,7 +2143,7 @@ export function App() {
             </div>
 
             <div style={styles.ruleBanner}>
-              <div style={{ fontSize: 12, lineHeight: 1.5, color: '#334155' }}>
+              <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--text)' }}>
                 <strong>Otomatik Zamanlama:</strong> Sınavlar{' '}
                 <strong>3 gün önce saat 13:00</strong>&apos;te, ödevler ise{' '}
                 <strong>1 gün önce saat 13:00</strong>&apos;te burada uyarılır.
@@ -2096,6 +2264,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     textTransform: 'capitalize',
     minWidth: 145,
+    color: 'var(--text)',
   },
   navRow: {
     display: 'flex',
@@ -2156,7 +2325,7 @@ const styles: Record<string, React.CSSProperties> = {
   segBtnActive: {
     background: 'var(--surface)',
     color: 'var(--accent)',
-    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.08)',
+    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
   },
   colorBtn: {
     display: 'inline-flex',
@@ -2187,8 +2356,8 @@ const styles: Record<string, React.CSSProperties> = {
   },
   reminderBtnAlert: {
     border: '1px solid #fca5a5',
-    background: '#fef2f2',
-    color: '#dc2626',
+    background: 'rgba(220, 38, 38, 0.14)',
+    color: '#ef4444',
   },
   reminderBadge: {
     position: 'absolute',
@@ -2256,6 +2425,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     flexDirection: 'column',
     gap: 10,
+    color: 'var(--text)',
   },
   dayCardLarge: {
     minHeight: 340,
@@ -2263,7 +2433,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   dayCardSelected: {
     border: '2px solid var(--accent)',
-    background: '#f9fbff',
+    background: 'var(--surface-selected)',
   },
   dayCardHeader: {
     display: 'flex',
@@ -2295,6 +2465,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 17,
     fontWeight: 700,
     textTransform: 'capitalize',
+    color: 'var(--text)',
   },
   dayNumberCircle: {
     width: 30,
@@ -2306,6 +2477,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 14,
     fontWeight: 700,
     background: 'var(--surface-subtle)',
+    color: 'var(--text)',
   },
   dayNumberToday: {
     background: 'var(--accent)',
@@ -2335,7 +2507,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 'auto 0',
     textAlign: 'center',
     fontSize: 12,
-    color: '#94a3b8',
+    color: 'var(--text-muted)',
   },
   monthWrapper: {
     background: 'var(--surface)',
@@ -2367,12 +2539,13 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border)',
     borderRadius: 12,
     padding: 7,
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
     cursor: 'pointer',
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'space-between',
     gap: 4,
+    color: 'var(--text)',
   },
   monthCellTop: {
     display: 'flex',
@@ -2388,6 +2561,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     fontSize: 12,
     fontWeight: 700,
+    color: 'var(--text)',
   },
   monthDotsWrap: {
     display: 'flex',
@@ -2398,7 +2572,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 10,
     fontWeight: 700,
     background: 'var(--warning-soft)',
-    color: '#b45309',
+    color: 'var(--warning)',
     padding: '2px 5px',
     borderRadius: 5,
     overflow: 'hidden',
@@ -2420,7 +2594,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 10,
     fontWeight: 600,
     background: 'var(--success-soft)',
-    color: '#15803d',
+    color: 'var(--success)',
     padding: '2px 5px',
     borderRadius: 5,
     overflow: 'hidden',
@@ -2436,6 +2610,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     flexDirection: 'column',
     gap: 14,
+    color: 'var(--text)',
   },
   panelHeader: {
     display: 'flex',
@@ -2456,6 +2631,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: '2px 0 0',
     fontSize: 21,
     fontWeight: 700,
+    color: 'var(--text)',
   },
   panelAddBtn: {
     display: 'inline-flex',
@@ -2502,7 +2678,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 14,
     borderRadius: 14,
     border: '1px solid var(--border)',
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
   },
   panelCardTop: {
     display: 'flex',
@@ -2520,6 +2696,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: '4px 0 0',
     fontSize: 15,
     fontWeight: 700,
+    color: 'var(--text)',
   },
   panelDateBelow: {
     display: 'flex',
@@ -2550,7 +2727,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '10px 12px',
     borderRadius: 12,
     border: '1px solid var(--border)',
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
+    color: 'var(--text)',
   },
   nativeColorInput: {
     width: 34,
@@ -2562,7 +2740,7 @@ const styles: Record<string, React.CSSProperties> = {
   backdrop: {
     position: 'fixed',
     inset: 0,
-    background: 'rgba(15, 23, 42, 0.45)',
+    background: 'rgba(15, 23, 42, 0.55)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2575,9 +2753,11 @@ const styles: Record<string, React.CSSProperties> = {
     maxHeight: '88vh',
     overflowY: 'auto',
     background: 'var(--surface)',
+    color: 'var(--text)',
+    border: '1px solid var(--border)',
     borderRadius: 20,
     padding: 18,
-    boxShadow: '0 20px 48px rgba(15, 23, 42, 0.22)',
+    boxShadow: '0 20px 48px rgba(0, 0, 0, 0.35)',
     display: 'flex',
     flexDirection: 'column',
     gap: 14,
@@ -2600,6 +2780,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 19,
     fontWeight: 700,
     textTransform: 'capitalize',
+    color: 'var(--text)',
   },
   closeBtn: {
     width: 34,
@@ -2607,6 +2788,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 10,
     border: '1px solid var(--border)',
     background: 'var(--surface-subtle)',
+    color: 'var(--text)',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2633,7 +2815,7 @@ const styles: Record<string, React.CSSProperties> = {
   tabBtnActive: {
     background: 'var(--surface)',
     color: 'var(--accent)',
-    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.08)',
+    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
   },
   modalBody: {
     display: 'flex',
@@ -2650,6 +2832,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 0,
     fontSize: 15,
     fontWeight: 700,
+    color: 'var(--text)',
   },
   smallLinkBtn: {
     border: 'none',
@@ -2680,7 +2863,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 11,
     borderRadius: 12,
     border: '1px solid var(--border)',
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
   },
   modalTopicCard: {
     padding: 11,
@@ -2716,6 +2899,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: '2px 0 0',
     fontSize: 14,
     fontWeight: 600,
+    color: 'var(--text)',
   },
   noteText: {
     margin: '4px 0 0',
@@ -2749,8 +2933,10 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 10,
     border: '1px solid var(--border)',
     fontSize: 14,
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
+    color: 'var(--text)',
     outline: 'none',
+    boxSizing: 'border-box',
   },
   textarea: {
     width: '100%',
@@ -2758,9 +2944,11 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 10,
     border: '1px solid var(--border)',
     fontSize: 14,
-    background: '#fcfdff',
+    background: 'var(--surface-card-alt)',
+    color: 'var(--text)',
     resize: 'vertical',
     outline: 'none',
+    boxSizing: 'border-box',
   },
   primaryBtn: {
     padding: '11px 14px',
@@ -2833,22 +3021,22 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
   },
   alertCardExam: {
-    background: '#fffbeb',
-    border: '1px solid #fcd34d',
+    background: 'var(--warning-soft)',
+    border: '1px solid var(--warning)',
   },
   alertCardHw: {
-    background: '#fef2f2',
-    border: '1px solid #fecaca',
+    background: 'rgba(220, 38, 38, 0.14)',
+    border: '1px solid #ef4444',
   },
   alertTypeExam: {
     fontSize: 11,
     fontWeight: 700,
-    color: '#b45309',
+    color: 'var(--warning)',
   },
   alertTypeHw: {
     fontSize: 11,
     fontWeight: 700,
-    color: '#dc2626',
+    color: '#ef4444',
   },
   alertHeading: {
     margin: '2px 0 0',
@@ -2860,7 +3048,7 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 0,
     fontSize: 13,
     fontWeight: 600,
-    color: '#334155',
+    color: 'var(--text)',
   },
   alertTriggerSub: {
     fontSize: 11,
