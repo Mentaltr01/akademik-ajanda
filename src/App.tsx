@@ -18,9 +18,9 @@ import {
   ListTodo,
   Menu,
   Moon,
-  Palette,
   Plus,
   RotateCcw,
+  Sparkles,
   Square,
   Sun,
   Trash2,
@@ -38,7 +38,13 @@ type ViewMode =
   | 'exams'
   | 'schedule';
 type DayModalTab = 'all' | 'add-homework' | 'add-topic';
-type ThemeMode = 'light' | 'dark';
+type ThemeMode =
+  | 'light'
+  | 'dark'
+  | 'cream-taupe'
+  | 'sketch-blush'
+  | 'pastel-floral'
+  | 'spiral-notebook';
 type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 type HomeworkItem = {
@@ -92,14 +98,76 @@ type ReminderAlert = {
   triggerLabel: string;
 };
 
+type ThemePresetOption = {
+  id: ThemeMode;
+  label: string;
+  subtitle: string;
+  group: 'system' | 'custom';
+  swatches: [string, string, string];
+};
+
 const STORAGE_KEY_HOMEWORK = 'akademik_ajanda_homeworks_v5';
 const STORAGE_KEY_TOPICS = 'akademik_ajanda_topics_v5';
 const STORAGE_KEY_EXAMS = 'akademik_ajanda_exams_v5';
 const STORAGE_KEY_COURSE_COLORS = 'akademik_ajanda_course_colors_v5';
 const STORAGE_KEY_NOTIFIED = 'akademik_ajanda_notified_v5';
-const STORAGE_KEY_THEME = 'akademik_ajanda_theme_v1';
+const STORAGE_KEY_THEME = 'akademik_ajanda_theme_v2';
 const STORAGE_KEY_SCHEDULE_SLOTS = 'akademik_ajanda_schedule_slots_v1';
 const STORAGE_KEY_SCHEDULE_FILE = 'akademik_ajanda_schedule_file_v1';
+
+const VALID_THEMES: ThemeMode[] = [
+  'light',
+  'dark',
+  'cream-taupe',
+  'sketch-blush',
+  'pastel-floral',
+  'spiral-notebook',
+];
+
+const THEME_OPTIONS: ThemePresetOption[] = [
+  {
+    id: 'light',
+    label: 'Açık',
+    subtitle: 'Klasik ferah görünüm',
+    group: 'system',
+    swatches: ['#f4f6fa', '#ffffff', '#2563eb'],
+  },
+  {
+    id: 'dark',
+    label: 'Koyu',
+    subtitle: 'Gece uyumlu koyu ton',
+    group: 'system',
+    swatches: ['#0b1120', '#111827', '#3b82f6'],
+  },
+  {
+    id: 'cream-taupe',
+    label: 'Krem & Toz Kahve',
+    subtitle: 'Sıcak krem ve pudra kahve',
+    group: 'custom',
+    swatches: ['#f6efe8', '#fffaf4', '#9c7a69'],
+  },
+  {
+    id: 'sketch-blush',
+    label: 'Eskiz & Pudra Kağıt',
+    subtitle: 'Pudra pembe ve çizgili kağıt',
+    group: 'custom',
+    swatches: ['#f7e6e4', '#fffdfb', '#c07a7c'],
+  },
+  {
+    id: 'pastel-floral',
+    label: 'Pastel Mavi & Çiçek',
+    subtitle: 'Gökyüzü mavisi ve tatlı pembe',
+    group: 'custom',
+    swatches: ['#eaf3fc', '#ffffff', '#5b9bd5'],
+  },
+  {
+    id: 'spiral-notebook',
+    label: 'Spiralli Defter',
+    subtitle: 'Defter yaprağı ve çelik gri',
+    group: 'custom',
+    swatches: ['#dfe6ec', '#fcfdfe', '#5c7285'],
+  },
+];
 
 const WEEKDAYS: { key: WeekdayKey; short: string; label: string }[] = [
   { key: 'mon', short: 'Pzt', label: 'Pazartesi' },
@@ -262,8 +330,10 @@ export function App() {
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_THEME);
-      return saved === 'dark' ? 'dark' : 'light';
+      const saved = localStorage.getItem(STORAGE_KEY_THEME) as ThemeMode | null;
+      if (saved && VALID_THEMES.includes(saved)) return saved;
+      const legacy = localStorage.getItem('akademik_ajanda_theme_v1');
+      return legacy === 'dark' ? 'dark' : 'light';
     } catch {
       return 'light';
     }
@@ -283,9 +353,6 @@ export function App() {
 
   const [isRemindersOpen, setIsRemindersOpen] = useState<boolean>(false);
   const [isRemindersClosing, setIsRemindersClosing] = useState<boolean>(false);
-
-  const [isColorsOpen, setIsColorsOpen] = useState<boolean>(false);
-  const [isColorsClosing, setIsColorsClosing] = useState<boolean>(false);
 
   const [isAddClassOpen, setIsAddClassOpen] = useState<boolean>(false);
   const [classDay, setClassDay] = useState<WeekdayKey>('mon');
@@ -357,11 +424,6 @@ export function App() {
       return [];
     }
   });
-
-  const [colorCourseInput, setColorCourseInput] = useState('');
-  const [selectedColorHex, setSelectedColorHex] = useState<string>(
-    COLOR_PALETTE[0]
-  );
 
   const [topicCourse, setTopicCourse] = useState('');
   const [topicTitle, setTopicTitle] = useState('');
@@ -446,10 +508,6 @@ export function App() {
     }
   }, [scheduleFile]);
 
-  function toggleThemeMode() {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }
-
   function openDrawerAnimated() {
     setIsDrawerClosing(false);
     setIsDrawerOpen(true);
@@ -488,16 +546,6 @@ export function App() {
     closeTimersRef.current.push(id);
   }
 
-  function closeColorsAnimated() {
-    if (!isColorsOpen || isColorsClosing) return;
-    setIsColorsClosing(true);
-    const id = window.setTimeout(() => {
-      setIsColorsOpen(false);
-      setIsColorsClosing(false);
-    }, MODAL_EXIT_DURATION_MS);
-    closeTimersRef.current.push(id);
-  }
-
   function getCourseColor(courseName: string): string {
     const key = normalizeCourseKey(courseName);
     return courseColors[key] || pickFallbackColor(courseName);
@@ -510,27 +558,6 @@ export function App() {
     setCourseColors((prev) => {
       if (prev[key]) return prev;
       return { ...prev, [key]: pickFallbackColor(trimmed) };
-    });
-  }
-
-  function handleSaveCourseColor(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = colorCourseInput.trim();
-    if (!trimmed) return;
-    const key = normalizeCourseKey(trimmed);
-    setCourseColors((prev) => ({ ...prev, [key]: selectedColorHex }));
-    setColorCourseInput('');
-  }
-
-  function handleChangeExistingCourseColor(courseKey: string, hex: string) {
-    setCourseColors((prev) => ({ ...prev, [courseKey]: hex }));
-  }
-
-  function handleDeleteCourseColor(courseKey: string) {
-    setCourseColors((prev) => {
-      const next = { ...prev };
-      delete next[courseKey];
-      return next;
     });
   }
 
@@ -867,6 +894,8 @@ export function App() {
           --surface-subtle: #f1f5f9;
           --surface-card-alt: #fcfdff;
           --surface-selected: #f9fbff;
+          --card-bg-image: none;
+          --card-bg-size: auto;
           --text: #0f172a;
           --text-muted: #64748b;
           --border: #e2e8f0;
@@ -893,6 +922,7 @@ export function App() {
           --surface-subtle: #1e293b;
           --surface-card-alt: #131c2e;
           --surface-selected: #172540;
+          --card-bg-image: none;
           --text: #f8fafc;
           --text-muted: #94a3b8;
           --border: #243044;
@@ -906,6 +936,112 @@ export function App() {
           background-color: #0b1120;
           color: #f8fafc;
           color-scheme: dark;
+        }
+
+        /* 1. Krem & Toz Kahve (IMG_5150) */
+        html[data-theme="cream-taupe"], :root[data-theme="cream-taupe"] {
+          --bg: #f5ede4;
+          --surface: #fffbf6;
+          --surface-subtle: #efe3d6;
+          --surface-card-alt: #fdf8f2;
+          --surface-selected: #f7ece0;
+          --card-bg-image: linear-gradient(180deg, rgba(156, 122, 105, 0.08) 0%, rgba(255, 251, 246, 0) 48px);
+          --card-bg-size: 100% 100%;
+          --text: #3b2d26;
+          --text-muted: #7d675c;
+          --border: #dfcbb9;
+          --accent: #9c7a69;
+          --accent-soft: rgba(156, 122, 105, 0.16);
+          --success: #558b6e;
+          --success-soft: rgba(85, 139, 110, 0.16);
+          --warning: #c07d3e;
+          --warning-soft: rgba(192, 125, 62, 0.16);
+          --shadow: 0 8px 22px rgba(92, 67, 53, 0.07);
+          color-scheme: light;
+        }
+
+        /* 2. Eskiz & Pudra Kağıt (IMG_5151) */
+        html[data-theme="sketch-blush"], :root[data-theme="sketch-blush"] {
+          --bg: #f6e4e2;
+          --surface: #fffdfc;
+          --surface-subtle: #f3e2e0;
+          --surface-card-alt: #fffafa;
+          --surface-selected: #fceff0;
+          --card-bg-image: repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 25px,
+            rgba(192, 122, 124, 0.14) 25px,
+            rgba(192, 122, 124, 0.14) 26px
+          );
+          --card-bg-size: 100% 26px;
+          --text: #3a292b;
+          --text-muted: #826468;
+          --border: #e5c6c4;
+          --accent: #b86f73;
+          --accent-soft: rgba(184, 111, 115, 0.16);
+          --success: #5e8c7a;
+          --success-soft: rgba(94, 140, 122, 0.16);
+          --warning: #c6844b;
+          --warning-soft: rgba(198, 132, 75, 0.16);
+          --shadow: 0 8px 22px rgba(122, 76, 80, 0.08);
+          color-scheme: light;
+        }
+
+        /* 3. Pastel Mavi & Çiçek (IMG_5152) */
+        html[data-theme="pastel-floral"], :root[data-theme="pastel-floral"] {
+          --bg: #e7f1fb;
+          --surface: #ffffff;
+          --surface-subtle: #dfeefb;
+          --surface-card-alt: #f8fbff;
+          --surface-selected: #ebf4fe;
+          --card-bg-image: repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 23px,
+            rgba(123, 173, 219, 0.18) 23px,
+            rgba(123, 173, 219, 0.18) 24px
+          );
+          --card-bg-size: 100% 24px;
+          --text: #253b52;
+          --text-muted: #627d98;
+          --border: #c5dcf2;
+          --accent: #528ec7;
+          --accent-soft: rgba(82, 142, 199, 0.16);
+          --success: #4f9d7c;
+          --success-soft: rgba(79, 157, 124, 0.16);
+          --warning: #d4829c;
+          --warning-soft: rgba(212, 130, 156, 0.18);
+          --shadow: 0 8px 22px rgba(68, 114, 158, 0.08);
+          color-scheme: light;
+        }
+
+        /* 4. Spiralli Defter (IMG_5149) */
+        html[data-theme="spiral-notebook"], :root[data-theme="spiral-notebook"] {
+          --bg: #dde5ec;
+          --surface: #fcfdfe;
+          --surface-subtle: #e7eef4;
+          --surface-card-alt: #f6f9fc;
+          --surface-selected: #eaf2f8;
+          --card-bg-image: repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 23px,
+            rgba(92, 114, 133, 0.15) 23px,
+            rgba(92, 114, 133, 0.15) 24px
+          );
+          --card-bg-size: 100% 24px;
+          --text: #1f2d3a;
+          --text-muted: #5c7285;
+          --border: #c4d1dc;
+          --accent: #4f6d88;
+          --accent-soft: rgba(79, 109, 136, 0.15);
+          --success: #3e896d;
+          --success-soft: rgba(62, 137, 109, 0.15);
+          --warning: #b87a3d;
+          --warning-soft: rgba(184, 122, 61, 0.16);
+          --shadow: 0 8px 22px rgba(48, 69, 89, 0.08);
+          color-scheme: light;
         }
 
         body {
@@ -989,61 +1125,6 @@ export function App() {
             opacity: 1;
             transform: translateY(0);
           }
-        }
-
-        .ajanda-theme-switch {
-          position: relative;
-          display: inline-flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 60px;
-          height: 32px;
-          padding: 0 6px;
-          border-radius: 999px;
-          border: none;
-          cursor: pointer;
-          background: #ff4500;
-          box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(255, 69, 0, 0.25);
-          transition: background-color 0.25s ease, box-shadow 0.25s ease;
-          flex-shrink: 0;
-        }
-
-        .ajanda-theme-switch--dark {
-          background: #14161a;
-          box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.35);
-        }
-
-        .ajanda-theme-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 1;
-          pointer-events: none;
-        }
-
-        .ajanda-theme-icon--sun {
-          color: #ffffff;
-        }
-
-        .ajanda-theme-icon--moon {
-          color: #f8fafc;
-        }
-
-        .ajanda-theme-thumb {
-          position: absolute;
-          top: 3px;
-          left: 31px;
-          width: 26px;
-          height: 26px;
-          border-radius: 999px;
-          background: #ffffff;
-          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-          transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-          pointer-events: none;
-        }
-
-        .ajanda-theme-switch--dark .ajanda-theme-thumb {
-          transform: translateX(-28px);
         }
 
         .ajanda-cal-trio {
@@ -1172,17 +1253,17 @@ export function App() {
         }
 
         .ajanda-drawer-panel {
-          width: min(336px, calc(90vw - var(--safe-left) - var(--safe-right)));
+          width: min(356px, calc(92vw - var(--safe-left) - var(--safe-right)));
           height: 100%;
           background: var(--surface);
           color: var(--text);
           border: 1px solid var(--border);
           border-radius: 20px;
-          padding: calc(16px + var(--safe-top) * 0.25) 16px calc(16px + var(--safe-bottom) * 0.5);
+          padding: calc(16px + var(--safe-top) * 0.25) 16px calc(18px + var(--safe-bottom) * 0.5);
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
-          gap: 16px;
+          gap: 14px;
           box-shadow: -14px 0 36px rgba(15, 23, 42, 0.18);
           overflow-y: auto;
           animation: softDrawerPanelIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -1198,11 +1279,15 @@ export function App() {
         }
 
         .ajanda-drawer-stagger--1 {
-          animation-delay: 0.05s;
+          animation-delay: 0.04s;
         }
 
         .ajanda-drawer-stagger--2 {
-          animation-delay: 0.1s;
+          animation-delay: 0.08s;
+        }
+
+        .ajanda-drawer-stagger--3 {
+          animation-delay: 0.12s;
         }
 
         .ajanda-drawer-nav-item {
@@ -1214,12 +1299,43 @@ export function App() {
         }
 
         .ajanda-drawer-nav-item:hover {
-          transform: translateX(-3px);
+          transform: translateX(-2px);
           box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
         }
 
         .ajanda-drawer-nav-item:active {
-          transform: translateX(-1px) scale(0.985);
+          transform: scale(0.985);
+        }
+
+        .ajanda-theme-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+
+        .ajanda-theme-card {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          padding: 9px;
+          border-radius: 12px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          color: var(--text);
+          text-align: left;
+          cursor: pointer;
+          transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+        }
+
+        .ajanda-theme-card:hover {
+          transform: translateY(-1px);
+          border-color: var(--accent);
+        }
+
+        .ajanda-theme-card--active {
+          border: 2px solid var(--accent);
+          background: var(--surface-selected);
+          box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1442,7 +1558,7 @@ export function App() {
           </div>
         </div>
 
-        {/* İKİNCİ SADE ŞERİT: LİSTELER, RENK PALETİ, HATIRLATMA VE TARİH */}
+        {/* İKİNCİ SADE ŞERİT: LİSTELER, HATIRLATMA VE TARİH */}
         <div className="ajanda-secondary-strip">
           <div className="ajanda-secondary-left">
             <div style={styles.segmented} role="group" aria-label="Görünüm modu">
@@ -1513,21 +1629,6 @@ export function App() {
               </button>
             </div>
 
-            {/* YALNIZCA RENK PALETİ SİMGESİ */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsColorsClosing(false);
-                setIsColorsOpen(true);
-              }}
-              className="ajanda-btn-soft"
-              style={styles.colorIconBtn}
-              aria-label="Ders renk kodları"
-              title="Ders renk kodları"
-            >
-              <Palette size={16} />
-            </button>
-
             {/* SORU İŞARETİ (?) HATIRLATMA & BİLDİRİM SEKMESİ BUTONU */}
             <button
               type="button"
@@ -1552,7 +1653,7 @@ export function App() {
 
           <div className="ajanda-secondary-right">
             <label style={styles.datePicker}>
-              <CalendarDays size={15} color={isDark ? '#60a5fa' : '#2563eb'} />
+              <CalendarDays size={15} color="var(--accent)" />
               <input
                 type="date"
                 value={selectedDate}
@@ -1584,7 +1685,7 @@ export function App() {
             <div style={styles.modalHeader}>
               <div>
                 <span style={styles.modalEyebrow}>Menü</span>
-                <h2 style={styles.modalTitle}>Ayarlar &amp; Program</h2>
+                <h2 style={styles.modalTitle}>Ayarlar &amp; Temalar</h2>
               </div>
               <button
                 type="button"
@@ -1597,40 +1698,99 @@ export function App() {
               </button>
             </div>
 
-            {/* KOYU MOD AYARI MENÜ İÇİNDE */}
+            {/* TEMALAR BÖLÜMÜ (3 ÇİZGİ MENÜ İÇERİSİNDE) */}
             <div
               className="ajanda-drawer-stagger ajanda-drawer-stagger--1"
               style={styles.drawerSection}
             >
-              <div style={styles.drawerThemeRow}>
-                <div>
-                  <div style={styles.drawerItemTitle}>Koyu Mod</div>
-                  <div style={styles.drawerItemSub}>
-                    {isDark ? 'Koyu tema aktif' : 'Açık tema aktif'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isDark}
-                  aria-label={isDark ? 'Açık moda geç' : 'Koyu moda geç'}
-                  onClick={toggleThemeMode}
-                  className={`ajanda-theme-switch ${
-                    isDark ? 'ajanda-theme-switch--dark' : ''
-                  }`}
-                >
-                  <span className="ajanda-theme-icon ajanda-theme-icon--sun">
-                    <Sun size={14} strokeWidth={2.3} />
-                  </span>
-                  <span className="ajanda-theme-icon ajanda-theme-icon--moon">
-                    <Moon size={13} strokeWidth={2.3} />
-                  </span>
-                  <span className="ajanda-theme-thumb" />
-                </button>
+              <div style={styles.drawerSectionHeader}>
+                <span style={styles.drawerSectionLabel}>Temalar</span>
+                <span style={styles.drawerThemeActiveBadge}>
+                  {THEME_OPTIONS.find((t) => t.id === theme)?.label}
+                </span>
+              </div>
+
+              <div style={styles.drawerSubGroupLabel}>Mevcut Temalar</div>
+              <div className="ajanda-theme-grid">
+                {THEME_OPTIONS.filter((t) => t.group === 'system').map((item) => {
+                  const active = theme === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTheme(item.id)}
+                      className={`ajanda-theme-card ${
+                        active ? 'ajanda-theme-card--active' : ''
+                      }`}
+                    >
+                      <div style={styles.themeCardTop}>
+                        <span style={styles.themeCardIcon}>
+                          {item.id === 'dark' ? (
+                            <Moon size={14} />
+                          ) : (
+                            <Sun size={14} />
+                          )}
+                        </span>
+                        <div style={styles.swatchMiniRow}>
+                          {item.swatches.map((hex, i) => (
+                            <span
+                              key={i}
+                              style={{
+                                ...styles.swatchMiniDot,
+                                background: hex,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <div style={styles.themeCardTitle}>{item.label}</div>
+                      <div style={styles.themeCardSub}>{item.subtitle}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ ...styles.drawerSubGroupLabel, marginTop: 4 }}>
+                <Sparkles size={12} style={{ verticalAlign: '-1px' }} /> Özel
+                Temalar
+              </div>
+              <div className="ajanda-theme-grid">
+                {THEME_OPTIONS.filter((t) => t.group === 'custom').map((item) => {
+                  const active = theme === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTheme(item.id)}
+                      className={`ajanda-theme-card ${
+                        active ? 'ajanda-theme-card--active' : ''
+                      }`}
+                    >
+                      <div style={styles.themeCardTop}>
+                        <div style={styles.swatchMiniRow}>
+                          {item.swatches.map((hex, i) => (
+                            <span
+                              key={i}
+                              style={{
+                                ...styles.swatchMiniDot,
+                                background: hex,
+                              }}
+                            />
+                          ))}
+                        </div>
+                        {active && (
+                          <span style={styles.themeActiveTag}>Seçili</span>
+                        )}
+                      </div>
+                      <div style={styles.themeCardTitle}>{item.label}</div>
+                      <div style={styles.themeCardSub}>{item.subtitle}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* DERS PROGRAMI KISMI */}
+            {/* SAYFALAR KISMI */}
             <div
               className="ajanda-drawer-stagger ajanda-drawer-stagger--2"
               style={styles.drawerSection}
@@ -1692,7 +1852,14 @@ export function App() {
               <h1 style={styles.panelTitle}>Ders Programı</h1>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
               <input
                 ref={scheduleFileInputRef}
                 type="file"
@@ -1783,7 +1950,7 @@ export function App() {
             </form>
           )}
 
-          {/* HAFTANIN GÜNLERİ KARTLARI (AJANDA GİBİ KOMPAKT) */}
+          {/* HAFTANIN GÜNLERİ KARTLARI */}
           <div className="ajanda-schedule-days-grid">
             {WEEKDAYS.map((day) => {
               const slots = scheduleSlots.filter((s) => s.day === day.key);
@@ -1863,7 +2030,14 @@ export function App() {
           {/* YÜKLENEN PDF VEYA FOTOĞRAF ÖNİZLEME + ZOOM KONTROLLERİ */}
           <div style={styles.attachmentBox}>
             <div style={styles.attachmentHeader}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  minWidth: 0,
+                }}
+              >
                 {scheduleFile?.mimeType === 'application/pdf' ? (
                   <FileText size={17} color="var(--accent)" />
                 ) : (
@@ -2546,154 +2720,6 @@ export function App() {
         </main>
       )}
 
-      {/* DERS RENK KODLARI PENCERESİ */}
-      {isColorsOpen && (
-        <div
-          className={
-            isColorsClosing
-              ? 'ajanda-backdrop-exit'
-              : 'ajanda-backdrop-enter'
-          }
-          style={styles.backdrop}
-          onClick={closeColorsAnimated}
-          role="presentation"
-        >
-          <div
-            className={
-              isColorsClosing ? 'ajanda-modal-exit' : 'ajanda-modal-enter'
-            }
-            style={styles.modal}
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ders renk kodları"
-          >
-            <div style={styles.modalHeader}>
-              <div>
-                <span style={styles.modalEyebrow}>Görsel Düzen</span>
-                <h2 style={styles.modalTitle}>Ders Renk Kodları</h2>
-              </div>
-              <button
-                type="button"
-                onClick={closeColorsAnimated}
-                className="ajanda-btn-soft"
-                style={styles.closeBtn}
-                aria-label="Kapat"
-              >
-                <X size={19} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveCourseColor} style={styles.examFormBox}>
-              <label style={styles.fieldLabel}>
-                Ders Adı
-                <input
-                  type="text"
-                  placeholder="Ör. Devre Analizi"
-                  value={colorCourseInput}
-                  onChange={(e) => setColorCourseInput(e.target.value)}
-                  style={styles.input}
-                  required
-                />
-              </label>
-
-              <div style={styles.fieldLabel}>
-                Renk Seç
-                <div style={styles.paletteRow}>
-                  {COLOR_PALETTE.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => setSelectedColorHex(hex)}
-                      className="ajanda-btn-soft"
-                      style={{
-                        ...styles.swatchBtn,
-                        background: hex,
-                        outline:
-                          selectedColorHex === hex
-                            ? `3px solid ${isDark ? '#f8fafc' : '#0f172a'}`
-                            : 'none',
-                        outlineOffset: 2,
-                      }}
-                      aria-label={`Renk ${hex}`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="ajanda-btn-soft"
-                style={styles.primaryBtn}
-              >
-                Renk Kodunu Kaydet
-              </button>
-            </form>
-
-            <div style={styles.modalList}>
-              {knownCourses.length === 0 ? (
-                <p style={styles.emptyModalText}>
-                  Henüz kayıtlı ders yok. Yukarıdan ders ekleyebilir veya ödev/konu
-                  girdiğinde otomatik oluşmasını sağlayabilirsin.
-                </p>
-              ) : (
-                knownCourses.map((c) => (
-                  <div key={c.key} style={styles.colorCourseRow}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        flex: 1,
-                        minWidth: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: 999,
-                          background: c.color,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ fontWeight: 700, fontSize: 14 }}>
-                        {c.display}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                    >
-                      <input
-                        type="color"
-                        value={c.color}
-                        onChange={(e) =>
-                          handleChangeExistingCourseColor(c.key, e.target.value)
-                        }
-                        style={styles.nativeColorInput}
-                        aria-label={`${c.display} rengini değiştir`}
-                      />
-                      {courseColors[c.key] && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCourseColor(c.key)}
-                          className="ajanda-btn-soft"
-                          style={styles.trashBtn}
-                          aria-label="Renk kodunu kaldır"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* GÜNE TIKLAYINCA VEYA + BUTONUNA BASINCA AÇILAN PENCERE */}
       {isDaySheetOpen && (
         <div
@@ -3278,25 +3304,71 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border)',
     background: 'var(--surface-subtle)',
   },
+  drawerSectionHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   drawerSectionLabel: {
     fontSize: 11,
     fontWeight: 700,
     textTransform: 'uppercase',
     color: 'var(--text-muted)',
   },
-  drawerThemeRow: {
+  drawerThemeActiveBadge: {
+    fontSize: 11,
+    fontWeight: 700,
+    padding: '2px 8px',
+    borderRadius: 999,
+    background: 'var(--accent-soft)',
+    color: 'var(--accent)',
+  },
+  drawerSubGroupLabel: {
+    fontSize: 11,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+  },
+  themeCardTop: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 6,
   },
-  drawerItemTitle: {
-    fontSize: 14,
+  themeCardIcon: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: 'var(--accent)',
+  },
+  swatchMiniRow: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+  },
+  swatchMiniDot: {
+    width: 11,
+    height: 11,
+    borderRadius: 999,
+    border: '1px solid rgba(15, 23, 42, 0.16)',
+  },
+  themeActiveTag: {
+    fontSize: 10,
     fontWeight: 700,
+    color: 'var(--accent)',
+  },
+  themeCardTitle: {
+    fontSize: 12,
+    fontWeight: 700,
+    lineHeight: 1.25,
     color: 'var(--text)',
   },
-  drawerItemSub: {
-    fontSize: 12,
+  themeCardSub: {
+    fontSize: 10,
+    lineHeight: 1.3,
     color: 'var(--text-muted)',
   },
   drawerNavBtn: {
@@ -3359,7 +3431,9 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
   },
   scheduleDayCard: {
-    background: 'var(--surface-card-alt)',
+    backgroundColor: 'var(--surface-card-alt)',
+    backgroundImage: 'var(--card-bg-image)',
+    backgroundSize: 'var(--card-bg-size)',
     border: '1px solid var(--border)',
     borderRadius: 13,
     padding: 9,
@@ -3544,20 +3618,6 @@ const styles: Record<string, React.CSSProperties> = {
     color: 'var(--accent)',
     boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
   },
-  colorIconBtn: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 34,
-    height: 34,
-    padding: 0,
-    borderRadius: 10,
-    border: '1px solid var(--border)',
-    background: 'var(--surface)',
-    color: 'var(--text)',
-    cursor: 'pointer',
-    flexShrink: 0,
-  },
   reminderBtn: {
     position: 'relative',
     width: 34,
@@ -3634,7 +3694,9 @@ const styles: Record<string, React.CSSProperties> = {
     gridTemplateColumns: '1fr',
   },
   dayCard: {
-    background: 'var(--surface)',
+    backgroundColor: 'var(--surface)',
+    backgroundImage: 'var(--card-bg-image)',
+    backgroundSize: 'var(--card-bg-size)',
     border: '1px solid var(--border)',
     borderRadius: 16,
     padding: 13,
@@ -3652,7 +3714,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   dayCardSelected: {
     border: '2px solid var(--accent)',
-    background: 'var(--surface-selected)',
+    backgroundColor: 'var(--surface-selected)',
   },
   dayCardHeader: {
     display: 'flex',
@@ -3758,7 +3820,9 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border)',
     borderRadius: 12,
     padding: 7,
-    background: 'var(--surface-card-alt)',
+    backgroundColor: 'var(--surface-card-alt)',
+    backgroundImage: 'var(--card-bg-image)',
+    backgroundSize: 'var(--card-bg-size)',
     cursor: 'pointer',
     display: 'flex',
     flexDirection: 'column',
@@ -3925,36 +3989,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     fontWeight: 600,
     color: 'var(--text-muted)',
-  },
-  paletteRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  swatchBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    border: '2px solid #ffffff',
-    cursor: 'pointer',
-  },
-  colorCourseRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '10px 12px',
-    borderRadius: 12,
-    border: '1px solid var(--border)',
-    background: 'var(--surface-card-alt)',
-    color: 'var(--text)',
-  },
-  nativeColorInput: {
-    width: 34,
-    height: 28,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
   },
   backdrop: {
     position: 'fixed',
@@ -4192,15 +4226,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     fontSize: 14,
     cursor: 'pointer',
-  },
-  examFormBox: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-    background: 'var(--surface-subtle)',
-    padding: 12,
-    borderRadius: 14,
-    border: '1px solid var(--border)',
   },
   examSubmitBtn: {
     padding: '10px 12px',
